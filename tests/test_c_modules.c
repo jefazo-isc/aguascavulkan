@@ -20,6 +20,7 @@
 #include "vertex_format.h"
 #include "debug_overlay.h"
 #include "vulkan_gltf.h"
+#include "ktx2_loader.h"
 
 static int g_tests_run = 0;
 static int g_tests_failed = 0;
@@ -1280,6 +1281,182 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
     }
 }
 
+static void write_le32_buf(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static void write_le64_buf(uint8_t *p, uint64_t v) {
+    write_le32_buf(p, (uint32_t)(v & 0xFFFFFFFFu));
+    write_le32_buf(p + 4, (uint32_t)(v >> 32));
+}
+
+static size_t build_synthetic_ktx2(uint8_t *buf, size_t cap,
+                                   uint32_t vkFormat, uint32_t w, uint32_t h,
+                                   uint32_t levels) {
+    static const uint8_t magic[12] = {
+        0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A
+    };
+    Ktx2FormatInfo fmt;
+    if (!ktx2_get_format_info(vkFormat, &fmt)) return 0;
+
+    size_t tableEnd = KTX2_HEADER_SIZE + (size_t)levels * KTX2_LEVEL_INDEX_ENTRY_SIZE;
+    size_t cursor = (tableEnd + 15u) & ~((size_t)15u);
+    if (cursor > cap) return 0;
+    memset(buf, 0, cursor);
+    memcpy(buf, magic, 12);
+    write_le32_buf(buf + 12, vkFormat);
+    write_le32_buf(buf + 16, 1u);
+    write_le32_buf(buf + 20, w);
+    write_le32_buf(buf + 24, h);
+    write_le32_buf(buf + 28, 0u);
+    write_le32_buf(buf + 32, 0u);
+    write_le32_buf(buf + 36, 1u);
+    write_le32_buf(buf + 40, levels);
+    write_le32_buf(buf + 44, 0u);
+
+    uint32_t mw = w, mh = h;
+    for (uint32_t i = 0; i < levels; ++i) {
+        uint64_t lvBytes = 0;
+        if (!ktx2_calc_level_size(&fmt, mw, mh, &lvBytes)) return 0;
+        cursor = (cursor + 15u) & ~((size_t)15u);
+        if (cursor + lvBytes > cap) return 0;
+        memset(buf + cursor, (int)(0x10u + i), (size_t)lvBytes);
+        uint8_t *entry = buf + KTX2_HEADER_SIZE + (size_t)i * KTX2_LEVEL_INDEX_ENTRY_SIZE;
+        write_le64_buf(entry + 0, (uint64_t)cursor);
+        write_le64_buf(entry + 8, lvBytes);
+        write_le64_buf(entry + 16, lvBytes);
+        cursor += (size_t)lvBytes;
+        if (mw > 1) mw >>= 1;
+        if (mh > 1) mh >>= 1;
+    }
+    return cursor;
+}
+
+static void test_ktx2_loader(void) {
+    Ktx2FormatInfo fmt;
+    ASSERT_TRUE(ktx2_get_format_info(KTX2_VK_FORMAT_BC1_RGB_SRGB_BLOCK, &fmt) == 1 &&
+                fmt.blockWidth == 4 && fmt.blockBytes == 8 && fmt.isBlockCompressed == 1,
+                "ktx2_get_format_info BC1_RGB_SRGB_BLOCK");
+    ASSERT_TRUE(ktx2_get_format_info(KTX2_VK_FORMAT_BC7_SRGB_BLOCK, &fmt) == 1 &&
+                fmt.blockBytes == 16 && fmt.isBlockCompressed == 1,
+                "ktx2_get_format_info BC7_SRGB_BLOCK");
+    ASSERT_TRUE(ktx2_get_format_info(KTX2_VK_FORMAT_R8G8B8A8_SRGB, &fmt) == 1 &&
+                fmt.blockWidth == 1 && fmt.blockBytes == 4 && fmt.isBlockCompressed == 0,
+                "ktx2_get_format_info R8G8B8A8_SRGB");
+    ASSERT_TRUE(ktx2_get_format_info(999999u, &fmt) == 0,
+                "ktx2_get_format_info rejects unsupported format");
+
+    ASSERT_TRUE(ktx2_calc_mip_levels(0, 8) == 0, "ktx2_calc_mip_levels rejects zero dim");
+    ASSERT_TRUE(ktx2_calc_mip_levels(8192, 8192) == 14, "ktx2_calc_mip_levels 8192 -> 14");
+    ASSERT_TRUE(ktx2_calc_mip_levels(6, 3) == 3, "ktx2_calc_mip_levels 6x3 -> 3");
+
+    uint64_t bytes = 0;
+    ASSERT_TRUE(ktx2_get_format_info(KTX2_VK_FORMAT_BC1_RGB_SRGB_BLOCK, &fmt) == 1, "fmt BC1");
+    ASSERT_TRUE(ktx2_calc_level_size(&fmt, 1, 1, &bytes) == 1 && bytes == 8,
+                "BC1 1x1 mip occupies 1 block (8 bytes)");
+    ASSERT_TRUE(ktx2_calc_level_size(&fmt, 5, 5, &bytes) == 1 && bytes == 32,
+                "BC1 5x5 mip rounds up to 2x2 blocks (32 bytes)");
+    ASSERT_TRUE(ktx2_get_format_info(KTX2_VK_FORMAT_BC7_SRGB_BLOCK, &fmt) == 1, "fmt BC7");
+    ASSERT_TRUE(ktx2_calc_level_size(&fmt, UINT32_MAX, UINT32_MAX, &bytes) == 0,
+                "ktx2_calc_level_size rejects uint64 overflow for BC7");
+    ASSERT_TRUE(ktx2_get_format_info(KTX2_VK_FORMAT_R8G8B8A8_SRGB, &fmt) == 1, "fmt RGBA8");
+    ASSERT_TRUE(ktx2_calc_level_size(&fmt, UINT32_MAX, UINT32_MAX, &bytes) == 0,
+                "ktx2_calc_level_size rejects uint64 overflow for RGBA8");
+
+    uint8_t buf[2048];
+    size_t sz = build_synthetic_ktx2(buf, sizeof(buf), KTX2_VK_FORMAT_BC1_RGB_SRGB_BLOCK, 8, 8, 4);
+    ASSERT_TRUE(sz > 0, "build_synthetic_ktx2 BC1 8x8 4 mips");
+    Ktx2Texture tex;
+    ASSERT_TRUE(ktx2_parse_memory(buf, sz, &tex) == 1, "ktx2_parse_memory parses valid BC1");
+    ASSERT_TRUE(tex.pixelWidth == 8 && tex.pixelHeight == 8 && tex.levelCount == 4,
+                "Parsed BC1 dims and mip count");
+    ASSERT_TRUE(tex.levels[0].byteLength == 32 && tex.levels[1].byteLength == 8 &&
+                tex.levels[2].width == 2 && tex.levels[2].byteLength == 8 &&
+                tex.levels[3].width == 1 && tex.levels[3].byteLength == 8,
+                "Parsed BC1 mip sizes including 2x2 and 1x1 tails");
+
+    size_t offsets[KTX2_MAX_LEVELS];
+    size_t totalPacked = 0;
+    ASSERT_TRUE(ktx2_compute_packed_offsets(&tex, offsets, &totalPacked) == 1,
+                "ktx2_compute_packed_offsets succeeds");
+    for (uint32_t i = 0; i < tex.levelCount; ++i) {
+        ASSERT_TRUE((offsets[i] % KTX2_STAGING_ALIGNMENT) == 0,
+                    "Packed mip offset aligned to 16 bytes");
+    }
+    ASSERT_TRUE(offsets[0] == 0 && offsets[1] == 32 && offsets[2] == 48 && offsets[3] == 64 &&
+                totalPacked == 72,
+                "Packed mip offsets align 8-byte BC1 tail blocks to 16 bytes");
+
+    /* BC7 4x4 3 mips */
+    size_t bc7Sz = build_synthetic_ktx2(buf, sizeof(buf), KTX2_VK_FORMAT_BC7_SRGB_BLOCK, 4, 4, 3);
+    ASSERT_TRUE(bc7Sz > 0 && ktx2_parse_memory(buf, bc7Sz, &tex) == 1 &&
+                tex.isBlockCompressed == 1 && tex.blockBytes == 16,
+                "ktx2_parse_memory parses valid BC7");
+
+    /* RGBA8 6x3 3 mips */
+    size_t rgbaSz = build_synthetic_ktx2(buf, sizeof(buf), KTX2_VK_FORMAT_R8G8B8A8_SRGB, 6, 3, 3);
+    ASSERT_TRUE(rgbaSz > 0 && ktx2_parse_memory(buf, rgbaSz, &tex) == 1 &&
+                tex.levels[0].byteLength == 72 && tex.levels[1].byteLength == 12 &&
+                tex.levels[2].byteLength == 4,
+                "ktx2_parse_memory parses non-square RGBA8");
+
+    /* Rechazar entradas invalidas / maliciosas */
+    sz = build_synthetic_ktx2(buf, sizeof(buf), KTX2_VK_FORMAT_BC1_RGB_SRGB_BLOCK, 8, 8, 4);
+    ASSERT_TRUE(ktx2_parse_memory(NULL, sz, &tex) == 0, "Reject NULL data");
+    ASSERT_TRUE(ktx2_parse_memory(buf, KTX2_HEADER_SIZE - 1, &tex) == 0, "Reject truncated header");
+
+    uint8_t bad[2048];
+    memcpy(bad, buf, sz); bad[0] ^= 0xFF;
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject bad magic");
+    memcpy(bad, buf, sz); write_le32_buf(bad + 16, 4u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject typeSize != 1");
+    memcpy(bad, buf, sz); write_le32_buf(bad + 28, 2u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject pixelDepth != 0");
+    memcpy(bad, buf, sz); write_le32_buf(bad + 32, 1u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject layerCount != 0");
+    memcpy(bad, buf, sz); write_le32_buf(bad + 36, 6u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject faceCount != 1");
+    memcpy(bad, buf, sz); write_le32_buf(bad + 40, 5u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject levelCount > maxLevels");
+    memcpy(bad, buf, sz); write_le32_buf(bad + 44, 1u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject supercompressed KTX2");
+    memcpy(bad, buf, sz); write_le64_buf(bad + KTX2_HEADER_SIZE + 8, 16u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject mismatched byteLength");
+    memcpy(bad, buf, sz); write_le64_buf(bad + KTX2_HEADER_SIZE + 16, 16u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject mismatched uncompressedByteLength");
+    memcpy(bad, buf, sz); write_le64_buf(bad + KTX2_HEADER_SIZE + 0, 12u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject level overlapping header/table");
+    memcpy(bad, buf, sz); write_le64_buf(bad + KTX2_HEADER_SIZE + 0, (uint64_t)sz);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject level out of bounds");
+    memcpy(bad, buf, sz); write_le32_buf(bad + 48, 0u); write_le32_buf(bad + 52, 44u);
+    ASSERT_TRUE(ktx2_parse_memory(bad, sz, &tex) == 0, "Reject DFD overlapping header/table");
+
+    /* Prueba de ktx2_mmap_open / close con archivo real, ausente y vacio */
+    Ktx2MappedFile mapped;
+    ASSERT_TRUE(ktx2_mmap_open("/tmp/nonexistent_street_vulkan_ktx2_test.ktx2", &mapped) == 0,
+                "ktx2_mmap_open returns 0 for missing file");
+    const char *emptyPath = "/tmp/test_empty_ktx2.ktx2";
+    FILE *ef = fopen(emptyPath, "wb");
+    if (ef) fclose(ef);
+    ASSERT_TRUE(ktx2_mmap_open(emptyPath, &mapped) == 0, "ktx2_mmap_open returns 0 for empty file");
+    remove(emptyPath);
+
+    const char *validPath = "/tmp/test_valid_ktx2.ktx2";
+    FILE *vf = fopen(validPath, "wb");
+    ASSERT_TRUE(vf != NULL && fwrite(buf, 1, sz, vf) == sz, "Wrote synthetic KTX2 temp file");
+    if (vf) fclose(vf);
+    ASSERT_TRUE(ktx2_mmap_open(validPath, &mapped) == 1 && mapped.size == sz,
+                "ktx2_mmap_open maps valid KTX2 file");
+    ASSERT_TRUE(ktx2_parse_memory(mapped.data, mapped.size, &tex) == 1,
+                "Parsed mmapped KTX2 file");
+    ktx2_mmap_close(&mapped);
+    ASSERT_TRUE(mapped.data == NULL && mapped.size == 0, "ktx2_mmap_close clears handle");
+    remove(validPath);
+}
+
 int main(void) {
     test_math_camera();
     test_frustum_culling();
@@ -1298,6 +1475,7 @@ int main(void) {
     test_sector_glb_v2_and_legacy_rejection();
     test_dem_topography_precision();
     test_logger_system();
+    test_ktx2_loader();
 
     printf("[XP Unit Tests C] Ejecutados: %d | Fallidos: %d\n", g_tests_run, g_tests_failed);
     return (g_tests_failed == 0) ? 0 : 1;

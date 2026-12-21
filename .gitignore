@@ -32,6 +32,7 @@ models/conjunto_de_datos/
 models/diccionario_de_datos/
 models/captura_*.png
 assets/satellite_*.png
+assets/*.ktx2
 captures/
 logs/
 e2e-artifacts/

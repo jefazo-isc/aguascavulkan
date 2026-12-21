@@ -25,6 +25,7 @@ import procedural_props
 import sector_terrain
 import topography_math
 import street_wiring
+import generate_satellite_ktx2
 import estimate_cocomo_fp
 import measure_maintainability
 import evaluate_iso25040
@@ -558,6 +559,79 @@ class TestToolFixes(unittest.TestCase):
                 self.assertGreater(n0[1], 0.9, f"Normal de terreno invertida: {n0}")
         # Al menos 2 tris en celda normal + >1000 sub-tris en celda con trinchera
         self.assertGreater(top_tris, 1000)
+
+
+class TestGenerateSatelliteKtx2(unittest.TestCase):
+    def test_bc1_roundtrip_and_solid_color_invariant(self):
+        import numpy as np
+
+        rng = np.random.default_rng(42)
+        # Gradiente 1D + bloque plano para probar rama c0 == c1
+        y, x = np.mgrid[0:16, 0:16]
+        rgb = np.stack([
+            (x * 16).astype(np.uint8),
+            (x * 10).astype(np.uint8),
+            (x * 5).astype(np.uint8),
+        ], axis=-1)
+        rgb[0:4, 0:4] = (120, 130, 140)
+        encoded = generate_satellite_ktx2.encode_bc1_image(rgb, strip_rows=8)
+        self.assertEqual(len(encoded), 16 * 8)
+
+        # Ningun bloque debe caer en el indice 3 del modo c0 <= c1
+        arr = np.frombuffer(encoded, dtype=[("c0", "<u2"), ("c1", "<u2"), ("idx", "<u4")])
+        for c0, c1, bits in arr:
+            self.assertGreaterEqual(int(c0), int(c1))
+            if c0 == c1:
+                self.assertEqual(int(bits), 0)
+
+        decoded = generate_satellite_ktx2.decode_bc1_image(encoded, 16, 16)
+        mse = float(np.mean((rgb.astype(np.float32) - decoded.astype(np.float32)) ** 2))
+        psnr = 10.0 * math.log10((255.0 ** 2) / max(mse, 1e-9))
+        self.assertGreater(psnr, 38.0)
+        self.assertLessEqual(int(np.abs(rgb[0:4, 0:4].astype(int) - decoded[0:4, 0:4].astype(int)).max()), 4)
+
+        # Ruido con dimensiones impares (padding por borde)
+        odd = rng.integers(0, 256, size=(7, 5, 3), dtype=np.uint8)
+        odd_enc = generate_satellite_ktx2.encode_bc1_image(odd)
+        self.assertEqual(len(odd_enc), 2 * 2 * 8)
+        odd_dec = generate_satellite_ktx2.decode_bc1_image(odd_enc, 5, 7)
+        self.assertEqual(odd_dec.shape, (7, 5, 3))
+
+    def test_ktx2_header_dfd_and_mip_chain_bc1_and_rgba8(self):
+        import numpy as np
+
+        pixels = np.full((12, 8, 4), (100, 150, 200, 255), dtype=np.uint8)
+        for fmt_name, expected_fmt, expected_dfd_size, expected_plane in (
+            ("bc1", generate_satellite_ktx2.VK_FORMAT_BC1_RGB_SRGB_BLOCK, 44, 8),
+            ("rgba8", generate_satellite_ktx2.VK_FORMAT_R8G8B8A8_SRGB, 92, 4),
+        ):
+            blob = generate_satellite_ktx2.generate_ktx2_from_array(pixels, fmt_name=fmt_name, mipmaps=True)
+            self.assertEqual(blob[:12], generate_satellite_ktx2.KTX2_MAGIC)
+            fields = struct.unpack_from("<13IQQ", blob, 12)
+            vk_fmt, type_size, w, h, depth, layers, faces, levels, supercomp, dfd_off, dfd_len = fields[:11]
+            self.assertEqual(vk_fmt, expected_fmt)
+            self.assertEqual(type_size, 1)
+            self.assertEqual((w, h, depth, layers, faces, supercomp), (8, 12, 0, 0, 1, 0))
+            self.assertEqual(levels, 4)  # 8x12 -> 4x6 -> 2x3 -> 1x1
+            self.assertEqual(dfd_len, expected_dfd_size)
+
+            dfd_total, word0, ver, blk_size = struct.unpack_from("<IIHH", blob, dfd_off)
+            self.assertEqual(dfd_total, expected_dfd_size)
+            self.assertEqual(word0, 0)
+            self.assertEqual(ver, 2)
+            self.assertEqual(blk_size, expected_dfd_size - 4)
+            bytes_plane0 = blob[dfd_off + 20]
+            self.assertEqual(bytes_plane0, expected_plane)
+
+            prev_off = len(blob)
+            for i in range(levels):
+                off, length, uncomp = struct.unpack_from("<QQQ", blob, 80 + i * 24)
+                self.assertEqual(length, uncomp)
+                self.assertEqual(off % 16, 0)
+                self.assertLessEqual(off + length, len(blob))
+                # Almacenados fisicamente de menor (i=3) a mayor (i=0)
+                self.assertLess(off, prev_off)
+                prev_off = off
 
 
 if __name__ == "__main__":

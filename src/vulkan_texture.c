@@ -1,5 +1,6 @@
 #include "vulkan_texture.h"
 #include "vulkan_swapchain.h"
+#include "ktx2_loader.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,14 +8,16 @@
 #include <math.h>
 #include <dirent.h>
 #include <unistd.h>
-#pragma GCC push_options
-#pragma GCC optimize("O0")
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
-#define STBI_NO_SIMD
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
-#pragma GCC pop_options
+
+_Static_assert(KTX2_VK_FORMAT_R8G8B8A8_SRGB == VK_FORMAT_R8G8B8A8_SRGB, "VkFormat mismatch");
+_Static_assert(KTX2_VK_FORMAT_BC1_RGB_SRGB_BLOCK == VK_FORMAT_BC1_RGB_SRGB_BLOCK, "VkFormat mismatch");
+_Static_assert(KTX2_VK_FORMAT_BC1_RGBA_SRGB_BLOCK == VK_FORMAT_BC1_RGBA_SRGB_BLOCK, "VkFormat mismatch");
+_Static_assert(KTX2_VK_FORMAT_BC3_SRGB_BLOCK == VK_FORMAT_BC3_SRGB_BLOCK, "VkFormat mismatch");
+_Static_assert(KTX2_VK_FORMAT_BC7_SRGB_BLOCK == VK_FORMAT_BC7_SRGB_BLOCK, "VkFormat mismatch");
 
 static uint32_t calculate_mip_levels(uint32_t w, uint32_t h) {
     uint32_t maxDim = (w > h) ? w : h;
@@ -37,7 +40,8 @@ static int format_supports_mipmap_blit(VkPhysicalDevice physicalDevice, VkFormat
 static VkResult create_gpu_image(VulkanEngine *eng,
                                  VkImage* image,
                                  uint32_t w, uint32_t h, uint32_t mipLevels, VkFormat format,
-                                 VkImageTiling tiling, VkImageUsageFlags usage) {
+                                 VkImageTiling tiling, VkImageUsageFlags usage,
+                                 VulkanSuballocation *outSub, VkDeviceSize *outAllocSize) {
     VkImageCreateInfo ci = {0};
     ci.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ci.imageType = VK_IMAGE_TYPE_2D;
@@ -54,10 +58,17 @@ static VkResult create_gpu_image(VulkanEngine *eng,
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (vkCreateImage(eng->device, &ci, NULL, image) != VK_SUCCESS) return VK_ERROR_INITIALIZATION_FAILED;
 
+    if (outAllocSize) {
+        VkMemoryRequirements reqs;
+        vkGetImageMemoryRequirements(eng->device, *image, &reqs);
+        *outAllocSize = reqs.size;
+    }
+
     // Vincular al pool exclusivo de imágenes en VRAM (evita violar bufferImageGranularity)
-    if (!vulkan_memory_pool_bind_image(&eng->vramImagePool, *image, NULL)) {
+    if (!vulkan_memory_pool_bind_image(&eng->vramImagePool, *image, outSub)) {
         vkDestroyImage(eng->device, *image, NULL);
         *image = VK_NULL_HANDLE;
+        if (outAllocSize) *outAllocSize = 0;
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     }
     return VK_SUCCESS;
@@ -92,35 +103,35 @@ static int create_image_view(VulkanEngine *eng, VkImage img, VkImageView *view, 
     return 1;
 }
 
-static void release_texture_staging(VulkanEngine *eng, VkBuffer staging, int usingPool,
-                                    VulkanSuballocation stagingSub, VkDeviceSize allocSize,
-                                    VkDeviceMemory stagingMem) {
-    if (staging != VK_NULL_HANDLE) {
-        vkDestroyBuffer(eng->device, staging, NULL);
+typedef struct {
+    VkBuffer buffer;
+    VulkanSuballocation sub;
+    VkDeviceSize allocSize;
+    VkDeviceMemory memory;
+    int usingPool;
+    int needsUnmap;
+    void *mappedPtr;
+} TextureStaging;
+
+static void release_texture_staging(VulkanEngine *eng, TextureStaging *stg) {
+    if (!stg) return;
+    if (stg->needsUnmap && stg->mappedPtr != NULL && stg->memory != VK_NULL_HANDLE) {
+        vkUnmapMemory(eng->device, stg->memory);
     }
-    if (usingPool) {
-        vulkan_memory_pool_free_suballocation(&eng->hostVisiblePool, stagingSub, allocSize);
-    } else if (stagingMem != VK_NULL_HANDLE) {
-        vkFreeMemory(eng->device, stagingMem, NULL);
+    if (stg->buffer != VK_NULL_HANDLE) {
+        vkDestroyBuffer(eng->device, stg->buffer, NULL);
     }
+    if (stg->usingPool) {
+        vulkan_memory_pool_free_suballocation(&eng->hostVisiblePool, stg->sub, stg->allocSize);
+    } else if (stg->memory != VK_NULL_HANDLE) {
+        vkFreeMemory(eng->device, stg->memory, NULL);
+    }
+    memset(stg, 0, sizeof(*stg));
 }
 
-/* Mapea temporalmente un rango de memoria Vulkan y copia los datos de origen. */
-static int copy_to_device_memory(VkDevice device, VkDeviceMemory mem, VkDeviceSize offset,
-                                 const void *src, VkDeviceSize size) {
-    void *mappedPtr = NULL;
-    if (vkMapMemory(device, mem, offset, size, 0, &mappedPtr) != VK_SUCCESS) {
-        return 0;
-    }
-    memcpy(mappedPtr, src, size);
-    vkUnmapMemory(device, mem);
-    return 1;
-}
-
-/* Crea un staging buffer (desde hostVisiblePool o asignacion directa) y copia la textura. */
-static int create_staging_buffer_and_upload(VulkanEngine *eng, const unsigned char *data, VkDeviceSize imageSize,
-                                            VkBuffer *outStaging, int *outUsingPool, VulkanSuballocation *outSub,
-                                            VkDeviceSize *outAllocSize, VkDeviceMemory *outMem) {
+/* Reserva un staging buffer mapeado (desde hostVisiblePool o asignacion directa). */
+static int acquire_texture_staging(VulkanEngine *eng, VkDeviceSize imageSize, TextureStaging *outStg) {
+    memset(outStg, 0, sizeof(*outStg));
     VkBufferCreateInfo bi = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = imageSize,
@@ -132,22 +143,23 @@ static int create_staging_buffer_and_upload(VulkanEngine *eng, const unsigned ch
 
     VkMemoryRequirements memReqs;
     vkGetBufferMemoryRequirements(eng->device, staging, &memReqs);
-    *outStaging = staging;
-    *outAllocSize = memReqs.size;
-    *outUsingPool = 0;
-    *outMem = VK_NULL_HANDLE;
+    outStg->buffer = staging;
+    outStg->allocSize = memReqs.size;
 
     if (eng->hostVisiblePool.device != VK_NULL_HANDLE &&
-        vulkan_memory_pool_bind_buffer(&eng->hostVisiblePool, staging, outSub)) {
-        *outUsingPool = 1;
-        if (outSub->mappedPtr != NULL) {
-            memcpy(outSub->mappedPtr, data, imageSize);
+        vulkan_memory_pool_bind_buffer(&eng->hostVisiblePool, staging, &outStg->sub)) {
+        outStg->usingPool = 1;
+        if (outStg->sub.mappedPtr != NULL) {
+            outStg->mappedPtr = outStg->sub.mappedPtr;
             return 1;
         }
-        if (!copy_to_device_memory(eng->device, outSub->memory, outSub->offset, data, imageSize)) {
-            release_texture_staging(eng, staging, *outUsingPool, *outSub, memReqs.size, *outMem);
+        if (vkMapMemory(eng->device, outStg->sub.memory, outStg->sub.offset,
+                        imageSize, 0, &outStg->mappedPtr) != VK_SUCCESS) {
+            release_texture_staging(eng, outStg);
             return 0;
         }
+        outStg->memory = outStg->sub.memory;
+        outStg->needsUnmap = 1;
         return 1;
     }
 
@@ -155,6 +167,7 @@ static int create_staging_buffer_and_upload(VulkanEngine *eng, const unsigned ch
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (memType == UINT32_MAX) {
         vkDestroyBuffer(eng->device, staging, NULL);
+        memset(outStg, 0, sizeof(*outStg));
         return 0;
     }
 
@@ -163,16 +176,55 @@ static int create_staging_buffer_and_upload(VulkanEngine *eng, const unsigned ch
         .allocationSize = memReqs.size,
         .memoryTypeIndex = memType
     };
-    if (vkAllocateMemory(eng->device, &allocInfo, NULL, outMem) != VK_SUCCESS) {
+    if (vkAllocateMemory(eng->device, &allocInfo, NULL, &outStg->memory) != VK_SUCCESS) {
         vkDestroyBuffer(eng->device, staging, NULL);
+        memset(outStg, 0, sizeof(*outStg));
         return 0;
     }
-    if (vkBindBufferMemory(eng->device, staging, *outMem, 0) != VK_SUCCESS ||
-        !copy_to_device_memory(eng->device, *outMem, 0, data, imageSize)) {
-        release_texture_staging(eng, staging, *outUsingPool, *outSub, memReqs.size, *outMem);
+    if (vkBindBufferMemory(eng->device, staging, outStg->memory, 0) != VK_SUCCESS ||
+        vkMapMemory(eng->device, outStg->memory, 0, imageSize, 0, &outStg->mappedPtr) != VK_SUCCESS) {
+        release_texture_staging(eng, outStg);
         return 0;
     }
+    outStg->needsUnmap = 1;
     return 1;
+}
+
+static void unmap_texture_staging(VulkanEngine *eng, TextureStaging *stg) {
+    if (stg && stg->needsUnmap && stg->mappedPtr != NULL && stg->memory != VK_NULL_HANDLE) {
+        vkUnmapMemory(eng->device, stg->memory);
+        stg->mappedPtr = NULL;
+        stg->needsUnmap = 0;
+    }
+}
+
+/* Ejecuta un command buffer one-time sobre la graphicsQueue y espera su finalizacion. */
+static int submit_one_time_command(VulkanEngine *eng, VkCommandBuffer cb) {
+    vkEndCommandBuffer(cb);
+    VkSubmitInfo si = {0};
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    VkResult submitRes = vkQueueSubmit(eng->graphicsQueue, 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(eng->graphicsQueue);
+    vkFreeCommandBuffers(eng->device, eng->commandPool, 1, &cb);
+    return submitRes == VK_SUCCESS;
+}
+
+static VkCommandBuffer begin_one_time_command(VulkanEngine *eng) {
+    VkCommandBufferAllocateInfo cai = {0};
+    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cai.commandPool = eng->commandPool;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    VkCommandBuffer cb = VK_NULL_HANDLE;
+    if (vkAllocateCommandBuffers(eng->device, &cai, &cb) != VK_SUCCESS) return VK_NULL_HANDLE;
+    VkCommandBufferBeginInfo bbi = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
+    };
+    vkBeginCommandBuffer(cb, &bbi);
+    return cb;
 }
 
 /* Inserta una barrera de layout sobre un rango contiguo de niveles mip. */
@@ -279,16 +331,12 @@ static int upload_texture_data_with_mipmaps(VulkanEngine *eng, unsigned char* da
     if (!data || w == 0 || h == 0 || mipLevels == 0) return 0;
 
     VkDeviceSize imageSize = (VkDeviceSize)w * h * 4;
-    VkBuffer staging = VK_NULL_HANDLE;
-    VulkanSuballocation stagingSub = {0};
-    VkDeviceMemory stagingMem = VK_NULL_HANDLE;
-    VkDeviceSize allocSize = 0;
-    int usingPool = 0;
-
-    if (!create_staging_buffer_and_upload(eng, data, imageSize, &staging, &usingPool,
-                                          &stagingSub, &allocSize, &stagingMem)) {
+    TextureStaging stg;
+    if (!acquire_texture_staging(eng, imageSize, &stg)) {
         return 0;
     }
+    memcpy(stg.mappedPtr, data, imageSize);
+    unmap_texture_staging(eng, &stg);
 
     // Verificar soporte de blit (SRC/DST) y filtrado lineal en optimalTilingFeatures
     VkFormatProperties formatProperties;
@@ -298,36 +346,17 @@ static int upload_texture_data_with_mipmaps(VulkanEngine *eng, unsigned char* da
     VkFilter blitFilter = (formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
                           ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
 
-    VkCommandBufferAllocateInfo cai = {0};
-    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cai.commandPool = eng->commandPool;
-    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    cai.commandBufferCount = 1;
-    VkCommandBuffer cb = VK_NULL_HANDLE;
-    if (vkAllocateCommandBuffers(eng->device, &cai, &cb) != VK_SUCCESS) {
-        release_texture_staging(eng, staging, usingPool, stagingSub, allocSize, stagingMem);
+    VkCommandBuffer cb = begin_one_time_command(eng);
+    if (cb == VK_NULL_HANDLE) {
+        release_texture_staging(eng, &stg);
         return 0;
     }
-
-    VkCommandBufferBeginInfo bbi = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
-    };
-    vkBeginCommandBuffer(cb, &bbi);
-    record_mipmap_chain(cb, staging, dstImage, w, h, mipLevels, blitFilter, canBlit);
-    vkEndCommandBuffer(cb);
-
-    VkSubmitInfo si = {0};
-    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = 1;
-    si.pCommandBuffers = &cb;
-    VkResult submitRes = vkQueueSubmit(eng->graphicsQueue, 1, &si, VK_NULL_HANDLE);
-    vkQueueWaitIdle(eng->graphicsQueue);
-    vkFreeCommandBuffers(eng->device, eng->commandPool, 1, &cb);
+    record_mipmap_chain(cb, stg.buffer, dstImage, w, h, mipLevels, blitFilter, canBlit);
+    int ok = submit_one_time_command(eng, cb);
 
     // Liberación INMEDIATA de memoria efímera de staging
-    release_texture_staging(eng, staging, usingPool, stagingSub, allocSize, stagingMem);
-    return submitRes == VK_SUCCESS;
+    release_texture_staging(eng, &stg);
+    return ok;
 }
 
 static unsigned char* generate_facade_texture(int *outW, int *outH){
@@ -540,7 +569,7 @@ static int upload_image_and_view(VulkanEngine *eng, unsigned char *pixels, int i
                                  VkFormat fmt, VkImageUsageFlags usage,
                                  VkImage *outImage, VkImageView *outView) {
     int uploaded = 0;
-    if (create_gpu_image(eng, outImage, w, h, mipLevels, fmt, VK_IMAGE_TILING_OPTIMAL, usage) == VK_SUCCESS) {
+    if (create_gpu_image(eng, outImage, w, h, mipLevels, fmt, VK_IMAGE_TILING_OPTIMAL, usage, NULL, NULL) == VK_SUCCESS) {
         uploaded = upload_texture_data_with_mipmaps(eng, pixels, w, h, mipLevels, *outImage, fmt);
     }
     if (isStbi) {
@@ -552,8 +581,163 @@ static int upload_image_and_view(VulkanEngine *eng, unsigned char *pixels, int i
     return create_image_view(eng, *outImage, outView, fmt, mipLevels);
 }
 
+static int format_supports_linear_filter(VkPhysicalDevice physicalDevice, VkFormat fmt) {
+    VkFormatProperties props;
+    vkGetPhysicalDeviceFormatProperties(physicalDevice, fmt, &props);
+    return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+}
+
+static int ktx2_format_is_supported(VkPhysicalDevice physicalDevice, const Ktx2Texture *tex,
+                                    VkFilter *outFilter) {
+    VkPhysicalDeviceFeatures features = {0};
+    vkGetPhysicalDeviceFeatures(physicalDevice, &features);
+    if (tex->isBlockCompressed && features.textureCompressionBC != VK_TRUE) {
+        return 0;
+    }
+
+    VkFormat fmt = (VkFormat)tex->vkFormat;
+    VkFormatProperties props;
+    vkGetPhysicalDeviceFormatProperties(physicalDevice, fmt, &props);
+    VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                    VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    if ((props.optimalTilingFeatures & required) != required) {
+        return 0;
+    }
+    if (outFilter) {
+        *outFilter = (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+                         ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    }
+    return 1;
+}
+
+static int upload_ktx2_mip_chain(VulkanEngine *eng, const Ktx2MappedFile *file,
+                                 const Ktx2Texture *tex, VkImage dstImage) {
+    size_t offsets[KTX2_MAX_LEVELS] = {0};
+    size_t totalBytes = 0;
+    if (!ktx2_compute_packed_offsets(tex, offsets, &totalBytes)) return 0;
+
+    TextureStaging stg;
+    if (!acquire_texture_staging(eng, (VkDeviceSize)totalBytes, &stg)) return 0;
+
+    uint8_t *dst = (uint8_t *)stg.mappedPtr;
+    for (uint32_t i = 0; i < tex->levelCount; ++i) {
+        const Ktx2Level *lv = &tex->levels[i];
+        memcpy(dst + offsets[i], file->data + lv->byteOffset, (size_t)lv->byteLength);
+    }
+    unmap_texture_staging(eng, &stg);
+
+    VkBufferImageCopy regions[KTX2_MAX_LEVELS] = {0};
+    for (uint32_t i = 0; i < tex->levelCount; ++i) {
+        regions[i].bufferOffset = (VkDeviceSize)offsets[i];
+        regions[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        regions[i].imageSubresource.mipLevel = i;
+        regions[i].imageSubresource.baseArrayLayer = 0;
+        regions[i].imageSubresource.layerCount = 1;
+        regions[i].imageExtent = (VkExtent3D){ tex->levels[i].width, tex->levels[i].height, 1 };
+    }
+
+    VkCommandBuffer cb = begin_one_time_command(eng);
+    if (cb == VK_NULL_HANDLE) {
+        release_texture_staging(eng, &stg);
+        return 0;
+    }
+    transition_image_mip_range(cb, dstImage, 0, tex->levelCount,
+                               VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                               VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    vkCmdCopyBufferToImage(cb, stg.buffer, dstImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           tex->levelCount, regions);
+    transition_image_mip_range(cb, dstImage, 0, tex->levelCount,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+    int ok = submit_one_time_command(eng, cb);
+    release_texture_staging(eng, &stg);
+    return ok;
+}
+
+static int try_load_ktx2_path(VulkanEngine *eng, const char *path,
+                              uint32_t *outMipLevels, VkFilter *outFilter) {
+    Ktx2MappedFile mapped = {0};
+    if (!ktx2_mmap_open(path, &mapped)) return 0;
+
+    Ktx2Texture tex;
+    VkFilter filter = VK_FILTER_LINEAR;
+    if (!ktx2_parse_memory(mapped.data, mapped.size, &tex)) {
+        fprintf(stderr, "[Textura] AVISO: KTX2 invalido o formato no soportado (%s), usando fallback PNG\n", path);
+        ktx2_mmap_close(&mapped);
+        return 0;
+    }
+    if (!ktx2_format_is_supported(eng->physicalDevice, &tex, &filter)) {
+        fprintf(stderr, "[Textura] AVISO: GPU sin soporte para VkFormat %u en %s, usando fallback PNG\n",
+                tex.vkFormat, path);
+        ktx2_mmap_close(&mapped);
+        return 0;
+    }
+
+    VkFormat fmt = (VkFormat)tex.vkFormat;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    VulkanSuballocation imgSub = {0};
+    VkDeviceSize imgAllocSize = 0;
+    if (create_gpu_image(eng, &eng->textureImage, tex.pixelWidth, tex.pixelHeight,
+                         tex.levelCount, fmt, VK_IMAGE_TILING_OPTIMAL, usage,
+                         &imgSub, &imgAllocSize) != VK_SUCCESS) {
+        ktx2_mmap_close(&mapped);
+        return 0;
+    }
+
+    size_t fileSize = mapped.size;
+    int ok = upload_ktx2_mip_chain(eng, &mapped, &tex, eng->textureImage) &&
+             create_image_view(eng, eng->textureImage, &eng->textureImageView, fmt, tex.levelCount);
+    ktx2_mmap_close(&mapped);
+
+    if (!ok) {
+        if (eng->textureImageView != VK_NULL_HANDLE) {
+            vkDestroyImageView(eng->device, eng->textureImageView, NULL);
+            eng->textureImageView = VK_NULL_HANDLE;
+        }
+        vkDestroyImage(eng->device, eng->textureImage, NULL);
+        eng->textureImage = VK_NULL_HANDLE;
+        vulkan_memory_pool_free_suballocation(&eng->vramImagePool, imgSub, imgAllocSize);
+        return 0;
+    }
+
+    eng->textureWidth = tex.pixelWidth;
+    eng->textureHeight = tex.pixelHeight;
+    *outMipLevels = tex.levelCount;
+    *outFilter = filter;
+    printf("[Textura] Satelital KTX2 %ux%u (%u mips, VkFormat=%u, %.1f MB archivo) desde %s\n",
+           tex.pixelWidth, tex.pixelHeight, tex.levelCount, tex.vkFormat,
+           (double)fileSize / (1024.0 * 1024.0), path);
+    return 1;
+}
+
+static int path_ends_with_ktx2(const char *path) {
+    if (!path) return 0;
+    size_t len = strlen(path);
+    return len >= 5 && strcmp(path + len - 5, ".ktx2") == 0;
+}
+
+static int try_load_satellite_ktx2(VulkanEngine *eng, const char *texturePath,
+                                   uint32_t *outMipLevels, VkFilter *outFilter) {
+    const char *candidates[3] = {
+        path_ends_with_ktx2(texturePath) ? texturePath : NULL,
+        "assets/satellite.ktx2",
+        "../assets/satellite.ktx2"
+    };
+    for (int i = 0; i < 3; ++i) {
+        if (!candidates[i] || access(candidates[i], F_OK) != 0) continue;
+        if (try_load_ktx2_path(eng, candidates[i], outMipLevels, outFilter)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Sube y crea la vista para la foto georeferenciada (binding 3 — photoTex), o fallback 1x1 blanco. */
-static int init_photo_texture(VulkanEngine *eng, VkFormat fmt, VkImageUsageFlags imgUsage, int canBlit) {
+static int init_photo_texture(VulkanEngine *eng, VkFormat fmt, VkImageUsageFlags imgUsage,
+                              int canBlit, uint32_t *outMipLevels) {
     const char* genDir = "models/generated";
     unsigned char* pdata = NULL;
     int pw = 1, ph = 1;
@@ -589,13 +773,17 @@ static int init_photo_texture(VulkanEngine *eng, VkFormat fmt, VkImageUsageFlags
 
     uint32_t phMipLevels = canBlit ? calculate_mip_levels((uint32_t)pw, (uint32_t)ph) : 1;
     // La vista de foto puede fallar sin abortar el motor; binding 3 hace fallback a facadeImageView
-    (void)upload_image_and_view(eng, pdata, isPhotoFromStbi, (uint32_t)pw, (uint32_t)ph,
-                                phMipLevels, fmt, imgUsage, &eng->photoImage, &eng->photoImageView);
+    int uploaded = upload_image_and_view(eng, pdata, isPhotoFromStbi, (uint32_t)pw, (uint32_t)ph,
+                                         phMipLevels, fmt, imgUsage, &eng->photoImage, &eng->photoImageView);
+    if (outMipLevels) *outMipLevels = uploaded ? phMipLevels : 0;
     return 1;
 }
 
-/* Crea el sampler principal validando soporte y limite fisico de anisotropia. */
-static int create_texture_sampler(VulkanEngine *eng, uint32_t maxMipLevels) {
+/* Crea un VkSampler dedicado validando soporte y limite fisico de anisotropia. */
+static int create_texture_sampler(VulkanEngine *eng, VkFilter filter,
+                                  VkSamplerAddressMode addressMode,
+                                  uint32_t mipLevels, float maxAnisotropyLimit,
+                                  VkSampler *outSampler) {
     VkPhysicalDeviceFeatures features = {0};
     vkGetPhysicalDeviceFeatures(eng->physicalDevice, &features);
     VkPhysicalDeviceProperties props = {0};
@@ -603,14 +791,14 @@ static int create_texture_sampler(VulkanEngine *eng, uint32_t maxMipLevels) {
 
     VkSamplerCreateInfo samplerInfo = {0};
     samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    samplerInfo.magFilter = VK_FILTER_LINEAR;
-    samplerInfo.minFilter = VK_FILTER_LINEAR;
-    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;   // CLAMP para fotos (no repetir)
-    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.magFilter = filter;
+    samplerInfo.minFilter = filter;
+    samplerInfo.addressModeU = addressMode;
+    samplerInfo.addressModeV = addressMode;
+    samplerInfo.addressModeW = addressMode;
     if (features.samplerAnisotropy == VK_TRUE) {
         samplerInfo.anisotropyEnable = VK_TRUE;
-        samplerInfo.maxAnisotropy = fminf(8.0f, props.limits.maxSamplerAnisotropy);
+        samplerInfo.maxAnisotropy = fminf(maxAnisotropyLimit, props.limits.maxSamplerAnisotropy);
     } else {
         samplerInfo.anisotropyEnable = VK_FALSE;
         samplerInfo.maxAnisotropy = 1.0f;
@@ -618,11 +806,13 @@ static int create_texture_sampler(VulkanEngine *eng, uint32_t maxMipLevels) {
     samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
     samplerInfo.unnormalizedCoordinates = VK_FALSE;
     samplerInfo.compareEnable = VK_FALSE;
-    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    samplerInfo.mipmapMode = (filter == VK_FILTER_LINEAR)
+                                 ? VK_SAMPLER_MIPMAP_MODE_LINEAR
+                                 : VK_SAMPLER_MIPMAP_MODE_NEAREST;
     samplerInfo.minLod = 0.0f;
-    samplerInfo.maxLod = (float)maxMipLevels;
+    samplerInfo.maxLod = (mipLevels > 1) ? (float)(mipLevels - 1) : 0.0f;
     samplerInfo.mipLodBias = 0.0f;
-    return vkCreateSampler(eng->device, &samplerInfo, NULL, &eng->textureSampler) == VK_SUCCESS;
+    return vkCreateSampler(eng->device, &samplerInfo, NULL, outSampler) == VK_SUCCESS;
 }
 
 /* Crea los buffers LightingUBO, el descriptorPool y actualiza los descriptorSets por frame. */
@@ -657,17 +847,17 @@ static int create_lighting_buffers_and_descriptors(VulkanEngine *eng) {
     if (vkCreateDescriptorPool(eng->device, &poolInfo, NULL, &eng->descriptorPool) != VK_SUCCESS) return 0;
 
     VkDescriptorImageInfo imgInfo0 = {
-        .sampler = eng->textureSampler,
+        .sampler = eng->satelliteSampler,
         .imageView = eng->textureImageView,
         .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
     };
     VkDescriptorImageInfo imgInfo1 = {
-        .sampler = eng->textureSampler,
+        .sampler = eng->facadeSampler,
         .imageView = eng->facadeImageView,
         .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
     };
     VkDescriptorImageInfo imgInfo3 = {
-        .sampler = eng->textureSampler,
+        .sampler = eng->photoSampler,
         .imageView = eng->photoImageView != VK_NULL_HANDLE
                         ? eng->photoImageView
                         : eng->facadeImageView,   // fallback si no hay foto
@@ -722,19 +912,9 @@ static int create_lighting_buffers_and_descriptors(VulkanEngine *eng) {
     return 1;
 }
 
-/* Inicializa texturas satelital/fachadas/foto, sampler y descriptores por frame. */
+/* Inicializa texturas satelital/fachadas/foto, samplers dedicados y descriptores por frame. */
 int init_satellite_texture(VulkanEngine *eng, const char* texturePath){
-    int width = 0, height = 0;
     stbi_set_flip_vertically_on_load(0);
-    int isDataAllocated = 0;
-    const char *sourceLabel = NULL;
-    unsigned char *data = load_satellite_pixels(texturePath, &width, &height, &isDataAllocated, &sourceLabel);
-    if (!data) {
-        return 0;
-    }
-
-    eng->textureWidth = (uint32_t)width;
-    eng->textureHeight = (uint32_t)height;
 
     VkFormat fmt = VK_FORMAT_R8G8B8A8_SRGB;
     int canBlit = format_supports_mipmap_blit(eng->physicalDevice, fmt);
@@ -742,18 +922,34 @@ int init_satellite_texture(VulkanEngine *eng, const char* texturePath){
         fprintf(stderr, "[Textura] AVISO: Hardware sin soporte BLIT_SRC/DST para formato %d, usando mipLevels = 1\n",
                 (int)fmt);
     }
-
-    uint32_t satMipLevels = canBlit ? calculate_mip_levels((uint32_t)width, (uint32_t)height) : 1;
-    printf("[Textura] Satelital %dx%d (%u niveles de mipmap) desde %s (VRAM Pool)\n",
-           width, height, satMipLevels, sourceLabel);
+    VkFilter rgbaFilter = format_supports_linear_filter(eng->physicalDevice, fmt)
+                              ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
 
     VkImageUsageFlags imgUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                                  VK_IMAGE_USAGE_SAMPLED_BIT |
                                  (canBlit ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
 
-    if (!upload_image_and_view(eng, data, !isDataAllocated, (uint32_t)width, (uint32_t)height,
-                               satMipLevels, fmt, imgUsage, &eng->textureImage, &eng->textureImageView)) {
-        return 0;
+    uint32_t satMipLevels = 1;
+    VkFilter satFilter = rgbaFilter;
+    if (!try_load_satellite_ktx2(eng, texturePath, &satMipLevels, &satFilter)) {
+        int width = 0, height = 0;
+        int isDataAllocated = 0;
+        const char *sourceLabel = NULL;
+        unsigned char *data = load_satellite_pixels(texturePath, &width, &height, &isDataAllocated, &sourceLabel);
+        if (!data) {
+            return 0;
+        }
+
+        eng->textureWidth = (uint32_t)width;
+        eng->textureHeight = (uint32_t)height;
+        satMipLevels = canBlit ? calculate_mip_levels((uint32_t)width, (uint32_t)height) : 1;
+        printf("[Textura] Satelital %dx%d (%u niveles de mipmap) desde %s (VRAM Pool)\n",
+               width, height, satMipLevels, sourceLabel);
+
+        if (!upload_image_and_view(eng, data, !isDataAllocated, (uint32_t)width, (uint32_t)height,
+                                   satMipLevels, fmt, imgUsage, &eng->textureImage, &eng->textureImageView)) {
+            return 0;
+        }
     }
 
     int fw = 0, fh = 0, isAtlasLoaded = 0;
@@ -769,13 +965,23 @@ int init_satellite_texture(VulkanEngine *eng, const char* texturePath){
     }
 
     // ── Cargar foto georeferenciada (binding 3 — photoTex) ──────────────────
-    if (!init_photo_texture(eng, fmt, imgUsage, canBlit)) return 0;
+    uint32_t phMipLevels = 0;
+    if (!init_photo_texture(eng, fmt, imgUsage, canBlit, &phMipLevels)) return 0;
+    uint32_t photoSamplerMips = (eng->photoImageView != VK_NULL_HANDLE && phMipLevels > 0)
+                                    ? phMipLevels : facMipLevels;
 
-    uint32_t maxMipLevels = (satMipLevels > facMipLevels) ? satMipLevels : facMipLevels;
-    if (!create_texture_sampler(eng, maxMipLevels)) return 0;
+    VkSamplerAddressMode facadeAddressMode = isAtlasLoaded
+                                                 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+                                                 : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    if (!create_texture_sampler(eng, satFilter, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                                satMipLevels, 8.0f, &eng->satelliteSampler)) return 0;
+    if (!create_texture_sampler(eng, rgbaFilter, facadeAddressMode,
+                                facMipLevels, 8.0f, &eng->facadeSampler)) return 0;
+    if (!create_texture_sampler(eng, rgbaFilter, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                                photoSamplerMips, 8.0f, &eng->photoSampler)) return 0;
     if (!create_lighting_buffers_and_descriptors(eng)) return 0;
 
-    printf("[Textura] DescriptorSets (%d frames in flight): sat+facade+UBO+foto listos\n",
+    printf("[Textura] DescriptorSets (%d frames in flight): sat+facade+UBO+foto (3 samplers separados) listos\n",
            MAX_FRAMES_IN_FLIGHT);
     return 1;
 }
@@ -792,9 +998,17 @@ void cleanup_texture_resources(VulkanEngine *eng) {
         vkDestroyDescriptorPool(eng->device, eng->descriptorPool, NULL);
         eng->descriptorPool = VK_NULL_HANDLE;
     }
-    if (eng->textureSampler != VK_NULL_HANDLE) {
-        vkDestroySampler(eng->device, eng->textureSampler, NULL);
-        eng->textureSampler = VK_NULL_HANDLE;
+    if (eng->satelliteSampler != VK_NULL_HANDLE) {
+        vkDestroySampler(eng->device, eng->satelliteSampler, NULL);
+        eng->satelliteSampler = VK_NULL_HANDLE;
+    }
+    if (eng->facadeSampler != VK_NULL_HANDLE) {
+        vkDestroySampler(eng->device, eng->facadeSampler, NULL);
+        eng->facadeSampler = VK_NULL_HANDLE;
+    }
+    if (eng->photoSampler != VK_NULL_HANDLE) {
+        vkDestroySampler(eng->device, eng->photoSampler, NULL);
+        eng->photoSampler = VK_NULL_HANDLE;
     }
     if (eng->textureImageView != VK_NULL_HANDLE) {
         vkDestroyImageView(eng->device, eng->textureImageView, NULL);

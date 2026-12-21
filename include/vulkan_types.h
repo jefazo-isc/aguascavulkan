@@ -104,7 +104,9 @@ typedef struct VulkanEngine {
     VkImageView photoImageView;  // View de la textura de foto
     VkBuffer textureStagingBuffer;
     VkDeviceMemory textureStagingMemory;
-    VkSampler textureSampler;
+    VkSampler satelliteSampler;  // Sampler dedicado para satelliteTex (binding 0)
+    VkSampler facadeSampler;     // Sampler dedicado para facadeTex (binding 1)
+    VkSampler photoSampler;      // Sampler dedicado para photoTex (binding 3)
 
     // --- Descriptores (uno por frame in flight para evitar Data Races) ---
     VkDescriptorSetLayout descriptorSetLayout;

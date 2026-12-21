@@ -12,11 +12,8 @@
 
 extern void SDL_PumpEvents(void);
 
-#pragma GCC push_options
-#pragma GCC optimize("O0")
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
-#pragma GCC pop_options
 
 static cgltf_result mmap_file_read(const struct cgltf_memory_options* mem, const struct cgltf_file_options* file_opt, const char* path, cgltf_size* size, void** data) {
     (void)mem; (void)file_opt;

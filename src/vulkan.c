@@ -1089,7 +1089,9 @@ void vulkan_draw(VulkanEngine *eng, float deltaTime) {
         vkCmdBindVertexBuffers(cmd, 0, 2, vertexBuffers, offsets);
     }
 
-    if (eng->textureSampler != VK_NULL_HANDLE) {
+    if (eng->satelliteSampler != VK_NULL_HANDLE &&
+        eng->facadeSampler != VK_NULL_HANDLE &&
+        eng->photoSampler != VK_NULL_HANDLE) {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 eng->pipelineLayout, 0, 1, &eng->descriptorSets[frameIdx], 0, NULL);
     }
