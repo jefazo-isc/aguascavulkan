@@ -80,15 +80,30 @@ static int create_gpu_buffer(VkDevice device, VkPhysicalDevice phys,
     VkMemoryRequirements mr;
     vkGetBufferMemoryRequirements(device, *buf, &mr);
     uint32_t mt = find_memory_type(phys, mr.memoryTypeBits, props);
-    if (mt == UINT32_MAX) return 0;
+    if (mt == UINT32_MAX) {
+        vkDestroyBuffer(device, *buf, NULL);
+        *buf = VK_NULL_HANDLE;
+        return 0;
+    }
 
     VkMemoryAllocateInfo ai = {
         .sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize  = mr.size,
         .memoryTypeIndex = mt
     };
-    if (vkAllocateMemory(device, &ai, NULL, mem) != VK_SUCCESS) return 0;
-    vkBindBufferMemory(device, *buf, *mem, 0);
+    if (vkAllocateMemory(device, &ai, NULL, mem) != VK_SUCCESS) {
+        vkDestroyBuffer(device, *buf, NULL);
+        *buf = VK_NULL_HANDLE;
+        *mem = VK_NULL_HANDLE;
+        return 0;
+    }
+    if (vkBindBufferMemory(device, *buf, *mem, 0) != VK_SUCCESS) {
+        vkFreeMemory(device, *mem, NULL);
+        *mem = VK_NULL_HANDLE;
+        vkDestroyBuffer(device, *buf, NULL);
+        *buf = VK_NULL_HANDLE;
+        return 0;
+    }
     return 1;
 }
 
@@ -413,6 +428,42 @@ static Vertex* build_combined_car_vertices(CarSystem* sys, size_t total_verts) {
     return combined;
 }
 
+/* Ejecuta copia síncrona staging -> destino en la cola gráfica. */
+static int submit_car_buffer_copy(VkDevice device, VkCommandPool commandPool, VkQueue graphicsQueue,
+                                  VkBuffer src, VkBuffer dst, VkDeviceSize size) {
+    VkCommandBufferAllocateInfo cmdAlloc = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = commandPool,
+        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandBufferCount = 1
+    };
+    VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
+    if (vkAllocateCommandBuffers(device, &cmdAlloc, &uploadCmd) != VK_SUCCESS) {
+        return 0;
+    }
+    VkCommandBufferBeginInfo bbi = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
+    };
+    int ok = (vkBeginCommandBuffer(uploadCmd, &bbi) == VK_SUCCESS);
+    if (ok) {
+        VkBufferCopy copyRegion = { .srcOffset = 0, .dstOffset = 0, .size = size };
+        vkCmdCopyBuffer(uploadCmd, src, dst, 1, &copyRegion);
+        ok = (vkEndCommandBuffer(uploadCmd) == VK_SUCCESS);
+    }
+    if (ok) {
+        VkSubmitInfo submitInfo = {
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+            .commandBufferCount = 1,
+            .pCommandBuffers = &uploadCmd
+        };
+        ok = (vkQueueSubmit(graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS);
+        if (ok) vkQueueWaitIdle(graphicsQueue);
+    }
+    vkFreeCommandBuffers(device, commandPool, 1, &uploadCmd);
+    return ok;
+}
+
 /* Sube el vertex buffer unificado de coches a DEVICE_LOCAL vía staging. */
 static int upload_car_vertex_buffer(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice,
                                     VkCommandPool commandPool, VkQueue graphicsQueue,
@@ -428,7 +479,11 @@ static int upload_car_vertex_buffer(CarSystem* sys, VkDevice device, VkPhysicalD
     }
 
     void* p = NULL;
-    vkMapMemory(device, stagingMemory, 0, vertexBufferSize, 0, &p);
+    if (vkMapMemory(device, stagingMemory, 0, vertexBufferSize, 0, &p) != VK_SUCCESS || !p) {
+        vkDestroyBuffer(device, stagingBuffer, NULL);
+        vkFreeMemory(device, stagingMemory, NULL);
+        return 0;
+    }
     memcpy(p, combined, vertexBufferSize);
     vkUnmapMemory(device, stagingMemory);
 
@@ -442,38 +497,18 @@ static int upload_car_vertex_buffer(CarSystem* sys, VkDevice device, VkPhysicalD
         return 0;
     }
 
-    /* 3. Copia Staging -> DEVICE_LOCAL vía Command Buffer. */
-    VkCommandBufferAllocateInfo cmdAlloc = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .commandPool = commandPool,
-        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = 1
-    };
-    VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
-    if (vkAllocateCommandBuffers(device, &cmdAlloc, &uploadCmd) == VK_SUCCESS) {
-        VkCommandBufferBeginInfo bbi = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
-        };
-        vkBeginCommandBuffer(uploadCmd, &bbi);
-
-        VkBufferCopy copyRegion = { .srcOffset = 0, .dstOffset = 0, .size = vertexBufferSize };
-        vkCmdCopyBuffer(uploadCmd, stagingBuffer, sys->vertexBuffer, 1, &copyRegion);
-        vkEndCommandBuffer(uploadCmd);
-
-        VkSubmitInfo submitInfo = {
-            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-            .commandBufferCount = 1,
-            .pCommandBuffers = &uploadCmd
-        };
-        vkQueueSubmit(graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
-        vkQueueWaitIdle(graphicsQueue);
-        vkFreeCommandBuffers(device, commandPool, 1, &uploadCmd);
-    }
-
-    /* 4. Liberación inmediata del staging buffer temporal. */
+    /* 3. Copia Staging -> DEVICE_LOCAL vía Command Buffer y liberación de staging. */
+    int copied = submit_car_buffer_copy(device, commandPool, graphicsQueue,
+                                        stagingBuffer, sys->vertexBuffer, vertexBufferSize);
     vkDestroyBuffer(device, stagingBuffer, NULL);
     vkFreeMemory(device, stagingMemory, NULL);
+    if (!copied) {
+        vkDestroyBuffer(device, sys->vertexBuffer, NULL);
+        vkFreeMemory(device, sys->vertexBufferMemory, NULL);
+        sys->vertexBuffer = VK_NULL_HANDLE;
+        sys->vertexBufferMemory = VK_NULL_HANDLE;
+        return 0;
+    }
     return 1;
 }
 
@@ -487,8 +522,12 @@ static int create_car_instance_buffers(CarSystem* sys, VkDevice device, VkPhysic
                                &sys->instanceBuffers[i], &sys->instanceBufferMemories[i])) {
             return 0;
         }
-        vkMapMemory(device, sys->instanceBufferMemories[i], 0, inst_sz, 0,
-                    (void**)&sys->mappedInstanceDatas[i]);
+        void* mapped = NULL;
+        if (vkMapMemory(device, sys->instanceBufferMemories[i], 0, inst_sz, 0, &mapped) != VK_SUCCESS || !mapped) {
+            sys->mappedInstanceDatas[i] = NULL;
+            return 0;
+        }
+        sys->mappedInstanceDatas[i] = (CarInstanceData*)mapped;
     }
 
     if (!create_gpu_buffer(device, physDevice, sizeof(CarInstanceData),
@@ -501,7 +540,9 @@ static int create_car_instance_buffers(CarSystem* sys, VkDevice device, VkPhysic
     dummy.model[0] = 1.f; dummy.model[5] = 1.f; dummy.model[10] = 1.f; dummy.model[15] = 1.f;
     dummy.tint[0] = 1.f; dummy.tint[1] = 1.f; dummy.tint[2] = 1.f; dummy.tint[3] = 0.f;
     void* dp = NULL;
-    vkMapMemory(device, sys->staticDummyBufferMemory, 0, sizeof(CarInstanceData), 0, &dp);
+    if (vkMapMemory(device, sys->staticDummyBufferMemory, 0, sizeof(CarInstanceData), 0, &dp) != VK_SUCCESS || !dp) {
+        return 0;
+    }
     memcpy(dp, &dummy, sizeof(dummy));
     vkUnmapMemory(device, sys->staticDummyBufferMemory);
     return 1;

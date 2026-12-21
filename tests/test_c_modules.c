@@ -968,7 +968,10 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
                 c->aabb.min_y > c->aabb.max_y || c->aabb.min_z > c->aabb.max_z) {
                 chunks_ok = 0;
             }
-            if (c->indexIs32Bit && (c->indexByteOffset % 4) != 0) {
+            size_t elemSize = c->indexIs32Bit ? 4u : 2u;
+            if ((c->indexByteOffset % elemSize) != 0 ||
+                (size_t)c->indexByteOffset + ((size_t)c->start + c->count) * elemSize > s00->indexBytes ||
+                c->vertexOffset < 0 || (uint32_t)c->vertexOffset >= s00->vertexCount) {
                 chunks_ok = 0;
             }
         }
@@ -1019,7 +1022,7 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
                 "sector_system_read_glb rejects legacy v1 GLB without KHR_mesh_quantization");
     remove(legacyPath);
 
-    /* 4. GLB mixto v2: chunk 0 (uint16, 3 índices = 6 B) + chunk 1 (uint32, 65538 verts) */
+    /* 4. GLB mixto v2: chunk 0 (uint16, 6 B) + chunk 1 (uint32, 65538 verts) + chunk 2 (uint16, 6 B) */
     const char *mixedPath = "build/test_mixed_u16_u32.glb";
     const uint32_t v1Count = 65538u;
     const size_t pos0Off = 0, nrm0Off = 36, uv0Off = 48, col0Off = 60, em0Off = 72, mat0Off = 84, idx0Off = 88;
@@ -1038,7 +1041,10 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
     const size_t em1Off = col1Off + col1Len;
     const size_t mat1Off = em1Off + em1Len;
     const size_t idx1Off = mat1Off + mat1Len;
-    const size_t totalBin = idx1Off + idx1Len;
+    const size_t p2Base = idx1Off + idx1Len;
+    const size_t pos2Off = p2Base, nrm2Off = p2Base + 36, uv2Off = p2Base + 48;
+    const size_t col2Off = p2Base + 60, em2Off = p2Base + 72, mat2Off = p2Base + 84, idx2Off = p2Base + 88;
+    const size_t totalBin = p2Base + 96;
 
     uint8_t *mBin = calloc(1, totalBin);
     ASSERT_TRUE(mBin != NULL, "Allocated mixed GLB binary buffer");
@@ -1049,8 +1055,10 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
         memset(mBin + mat1Off, MAT_TERRAIN, v1Count);
         uint32_t *i1 = (uint32_t *)(mBin + idx1Off);
         for (uint32_t k = 0; k < v1Count; k++) i1[k] = k;
+        memcpy(mBin + idx2Off, i0, sizeof(i0));
+        memset(mBin + mat2Off, MAT_SOLID, 3);
 
-        char mJson[4096];
+        char mJson[6144];
         int jn = snprintf(mJson, sizeof(mJson),
             "{\"asset\":{\"version\":\"2.0\"},"
             "\"extensionsUsed\":[\"KHR_mesh_quantization\"],"
@@ -1059,7 +1067,9 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
             "{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2,\"COLOR_0\":3,\"_EMISSION\":4,\"_MAT_ID\":5},"
             "\"indices\":6,\"mode\":4,\"extras\":{\"cx\":1,\"cz\":-2}},"
             "{\"attributes\":{\"POSITION\":7,\"NORMAL\":8,\"TEXCOORD_0\":9,\"COLOR_0\":10,\"_EMISSION\":11,\"_MAT_ID\":12},"
-            "\"indices\":13,\"mode\":4,\"extras\":{\"cx\":2,\"cz\":-2}}"
+            "\"indices\":13,\"mode\":4,\"extras\":{\"cx\":2,\"cz\":-2}},"
+            "{\"attributes\":{\"POSITION\":14,\"NORMAL\":15,\"TEXCOORD_0\":16,\"COLOR_0\":17,\"_EMISSION\":18,\"_MAT_ID\":19},"
+            "\"indices\":20,\"mode\":4,\"extras\":{\"cx\":3,\"cz\":-2}}"
             "]}],"
             "\"accessors\":["
             "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,0,0]},"
@@ -1075,7 +1085,14 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
             "{\"bufferView\":10,\"componentType\":5121,\"normalized\":true,\"count\":%u,\"type\":\"VEC4\"},"
             "{\"bufferView\":11,\"componentType\":5126,\"count\":%u,\"type\":\"SCALAR\"},"
             "{\"bufferView\":12,\"componentType\":5121,\"count\":%u,\"type\":\"SCALAR\"},"
-            "{\"bufferView\":13,\"componentType\":5125,\"count\":%u,\"type\":\"SCALAR\"}"
+            "{\"bufferView\":13,\"componentType\":5125,\"count\":%u,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":14,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[256,0,0],\"max\":[257,0,0]},"
+            "{\"bufferView\":15,\"componentType\":5120,\"normalized\":true,\"count\":3,\"type\":\"VEC3\"},"
+            "{\"bufferView\":16,\"componentType\":5123,\"normalized\":true,\"count\":3,\"type\":\"VEC2\"},"
+            "{\"bufferView\":17,\"componentType\":5121,\"normalized\":true,\"count\":3,\"type\":\"VEC4\"},"
+            "{\"bufferView\":18,\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":19,\"componentType\":5121,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":20,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}"
             "],"
             "\"bufferViews\":["
             "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":36},"
@@ -1091,7 +1108,14 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
             "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
             "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
             "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
-            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":36},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":9},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":3},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":6}"
             "],"
             "\"buffers\":[{\"byteLength\":%zu}]}",
             v1Count, v1Count, v1Count, v1Count, v1Count, v1Count, v1Count,
@@ -1103,27 +1127,33 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
             em1Off, (size_t)v1Count * 4,
             mat1Off, (size_t)v1Count,
             idx1Off, (size_t)v1Count * 4,
+            pos2Off, nrm2Off, uv2Off, col2Off, em2Off, mat2Off, idx2Off,
             totalBin);
 
         ASSERT_TRUE(jn > 0 && (size_t)jn < sizeof(mJson), "Synthetic mixed JSON fits buffer");
         ASSERT_TRUE(write_synthetic_glb(mixedPath, mJson, mBin, totalBin) == 1,
-                    "Wrote synthetic mixed u16/u32 v2 GLB");
+                    "Wrote synthetic mixed u16/u32/u16 v2 GLB");
         free(mBin);
 
         SectorStagedData *ms = sector_system_read_glb(mixedPath);
-        ASSERT_TRUE(ms != NULL, "sector_system_read_glb parses mixed u16/u32 v2 GLB");
+        ASSERT_TRUE(ms != NULL, "sector_system_read_glb parses mixed u16/u32/u16 v2 GLB");
         if (ms) {
-            ASSERT_TRUE(ms->chunkCount == 2 && ms->vertexCount == 3u + v1Count && ms->indexCount == 3u + v1Count,
+            ASSERT_TRUE(ms->chunkCount == 3 && ms->vertexCount == 6u + v1Count && ms->indexCount == 6u + v1Count,
                         "Mixed GLB counts match");
             ASSERT_TRUE(ms->chunks[0].cx == 1 && ms->chunks[0].cz == -2 &&
                         ms->chunks[0].indexIs32Bit == 0 && ms->chunks[0].indexByteOffset == 0 &&
-                        ms->chunks[0].vertexOffset == 0,
-                        "Chunk 0 is uint16 at byteOffset=0, vertexOffset=0");
+                        ms->chunks[0].start == 0 && ms->chunks[0].vertexOffset == 0,
+                        "Chunk 0 is uint16 at byteOffset=0, start=0, vertexOffset=0");
             ASSERT_TRUE(ms->chunks[1].cx == 2 && ms->chunks[1].cz == -2 &&
-                        ms->chunks[1].indexIs32Bit == 1 && ms->chunks[1].indexByteOffset == 8 &&
-                        ms->chunks[1].vertexOffset == 3 &&
+                        ms->chunks[1].indexIs32Bit == 1 && ms->chunks[1].indexByteOffset == 12 &&
+                        ms->chunks[1].start == 0 && ms->chunks[1].vertexOffset == 3 &&
                         ms->vertices[3].matId == MAT_TERRAIN,
-                        "Chunk 1 is uint32 at 4B-aligned byteOffset=8, vertexOffset=3");
+                        "Chunk 1 is uint32 at 4B-aligned byteOffset=12, start=0, vertexOffset=3");
+            ASSERT_TRUE(ms->chunks[2].cx == 3 && ms->chunks[2].cz == -2 &&
+                        ms->chunks[2].indexIs32Bit == 0 && ms->chunks[2].indexByteOffset == 0 &&
+                        ms->chunks[2].start == 3 && ms->chunks[2].vertexOffset == (int32_t)(3u + v1Count) &&
+                        ms->vertices[3u + v1Count].matId == MAT_SOLID,
+                        "Chunk 2 is uint16 at byteOffset=0, start=3, vertexOffset=3+v1Count");
             sector_system_free_staged(ms);
         }
         remove(mixedPath);

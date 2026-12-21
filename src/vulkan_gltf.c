@@ -316,9 +316,9 @@ static void gltf_write_prim_indices_u32(const cgltf_primitive* prim, size_t prim
     }
 
     size_t count = prim->indices->count;
-    const uint8_t* idxBase = cgltf_buffer_view_data(prim->indices->buffer_view) + prim->indices->offset;
     if (prim->indices->component_type == cgltf_component_type_r_32u &&
         gltf_accessor_range_valid(prim->indices, count, 4)) {
+        const uint8_t* idxBase = gltf_accessor_data_ptr(prim->indices);
         size_t stride = prim->indices->stride ? prim->indices->stride : 4;
         for (size_t i = 0; i < count; ++i) {
             uint32_t idx = 0;
@@ -327,6 +327,7 @@ static void gltf_write_prim_indices_u32(const cgltf_primitive* prim, size_t prim
         }
     } else if (prim->indices->component_type == cgltf_component_type_r_16u &&
                gltf_accessor_range_valid(prim->indices, count, 2)) {
+        const uint8_t* idxBase = gltf_accessor_data_ptr(prim->indices);
         size_t stride = prim->indices->stride ? prim->indices->stride : 2;
         for (size_t i = 0; i < count; ++i) {
             uint16_t idx = 0;
@@ -357,6 +358,7 @@ static int gltf_create_direct_buffers(struct VulkanEngine* eng, size_t bufferSiz
     if (!vulkan_memory_pool_bind_buffer(&eng->hostVisiblePool, eng->vertexBuffer, vertexSub) || !vertexSub->mappedPtr) {
         fprintf(stderr, "[glTF Direct] Error vinculando Vertex Buffer directo al pool\n");
         vkDestroyBuffer(eng->device, eng->vertexBuffer, NULL);
+        eng->vertexBuffer = VK_NULL_HANDLE;
         return 0;
     }
 
@@ -368,7 +370,14 @@ static int gltf_create_direct_buffers(struct VulkanEngine* eng, size_t bufferSiz
         indexInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         if (vkCreateBuffer(eng->device, &indexInfo, NULL, &eng->indexBuffer) == VK_SUCCESS) {
-            vulkan_memory_pool_bind_buffer(&eng->hostVisiblePool, eng->indexBuffer, indexSub);
+            if (!vulkan_memory_pool_bind_buffer(&eng->hostVisiblePool, eng->indexBuffer, indexSub) ||
+                !indexSub->mappedPtr) {
+                vkDestroyBuffer(eng->device, eng->indexBuffer, NULL);
+                eng->indexBuffer = VK_NULL_HANDLE;
+                memset(indexSub, 0, sizeof(*indexSub));
+            }
+        } else {
+            eng->indexBuffer = VK_NULL_HANDLE;
         }
     }
     return 1;

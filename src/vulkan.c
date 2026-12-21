@@ -700,7 +700,12 @@ static void draw_single_sector(const MacroSector *sec, VkCommandBuffer cmd, VkBu
             if (!cullingEnabled || frustum_test_aabb(frustum, &c->aabb)) {
                 if (useIndexed) {
                     VkIndexType idxType = c->indexIs32Bit ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
+                    VkDeviceSize elemSize = c->indexIs32Bit ? 4u : 2u;
                     VkDeviceSize byteOff = (VkDeviceSize)c->indexByteOffset;
+                    /* Garantiza alineamiento (2B/4B) y rango válido para vkCmdBindIndexBuffer. */
+                    if ((byteOff % elemSize) != 0 || byteOff >= sec->indexBufferBytes) {
+                        continue;
+                    }
                     if (!boundValid || boundByteOffset != byteOff || boundIndexType != idxType) {
                         vkCmdBindIndexBuffer(cmd, sec->indexBuffer, byteOff, idxType);
                         boundByteOffset = byteOff;
