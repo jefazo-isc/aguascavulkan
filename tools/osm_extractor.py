@@ -135,13 +135,51 @@ out body;
     print(f"[OSM] No se pudo obtener datos para el área solicitada.")
     return None
 
-def parse_osm_data(xml_data):
-    if not xml_data:
-        return {}, [], [], [], [], [], [], [], [], [], []
+def _in_bbox(lat, lon, bbox):
+    return bbox is None or (bbox[1] <= lat <= bbox[3] and bbox[0] <= lon <= bbox[2])
 
-    import io
-    raw_bytes = xml_data.encode('utf-8') if isinstance(xml_data, str) else xml_data
 
+def _any_in_bbox(coords, bbox):
+    return bbox is None or any(bbox[1] <= lat <= bbox[3] and bbox[0] <= lon <= bbox[2] for lat, lon in coords)
+
+
+def _classify_osm_way(coords, tags, refs, highways, civil_bridges, pedestrian_bridges, tunnels, node_highway_count):
+    h_type = tags.get('highway', '')
+    layer_val = 0
+    try:
+        layer_val = int(tags.get('layer', '0') or 0)
+    except (ValueError, TypeError):
+        pass
+
+    is_bridge = (tags.get('bridge') in ('yes', 'viaduct', 'cantilever', 'movable')) or (layer_val > 0)
+    is_tunnel = (
+        h_type in (
+            'motorway', 'motorway_link',
+            'trunk', 'trunk_link',
+            'primary', 'primary_link',
+            'secondary', 'secondary_link',
+            'tertiary', 'tertiary_link',
+            'residential', 'unclassified',
+        )
+        and tags.get('tunnel') == 'yes'
+    )
+
+    if is_bridge:
+        if h_type in ('footway', 'path', 'pedestrian', 'steps', 'cycleway'):
+            pedestrian_bridges.append((coords, tags, refs))
+        else:
+            civil_bridges.append((coords, tags, refs))
+    elif is_tunnel:
+        tunnels.append((coords, tags, refs))
+    else:
+        highways.append((coords, tags, refs))
+
+    for r in refs:
+        node_highway_count[r] = node_highway_count.get(r, 0) + 1
+
+
+def _parse_osm_stream(source, bbox=None, include_nodes=True):
+    """Parsea OSM XML en streaming desde archivo o BytesIO con filtro opcional bbox=(min_lon, min_lat, max_lon, max_lat)."""
     nodes = {}
     traffic_signals = []
     crossings = []
@@ -154,74 +192,38 @@ def parse_osm_data(xml_data):
     park_polygons = []
     node_highway_count = {}
 
-    for event, elem in ET.iterparse(io.BytesIO(raw_bytes), events=('end',)):
+    for _, elem in ET.iterparse(source, events=('end',)):
         tag_name = elem.tag
         if tag_name == 'node':
             nid = elem.attrib['id']
             lat = float(elem.attrib['lat'])
             lon = float(elem.attrib['lon'])
             nodes[nid] = (lat, lon)
-
-            tags = {t.attrib['k']: t.attrib.get('v', '') for t in elem.findall('tag')}
-            if tags.get('highway') == 'traffic_signals':
-                traffic_signals.append((lat, lon, tags, nid))
-            elif tags.get('highway') == 'crossing':
-                crossings.append((lat, lon, tags, nid))
-            elif tags.get('natural') == 'tree':
-                trees.append((lat, lon, tags, nid))
+            if _in_bbox(lat, lon, bbox):
+                tags = {t.attrib['k']: t.attrib.get('v', '') for t in elem.findall('tag')}
+                if tags.get('highway') == 'traffic_signals':
+                    traffic_signals.append((lat, lon, tags, nid))
+                elif tags.get('highway') == 'crossing':
+                    crossings.append((lat, lon, tags, nid))
+                elif tags.get('natural') == 'tree':
+                    trees.append((lat, lon, tags, nid))
             elem.clear()
         elif tag_name == 'way':
             tags = {t.attrib['k']: t.attrib.get('v', '') for t in elem.findall('tag')}
             refs = [nd.attrib['ref'] for nd in elem.findall('nd') if nd.attrib['ref'] in nodes]
-
-            if 'building' in tags and len(refs) >= 3:
-                coords = [nodes[r] for r in refs]
-                buildings.append((coords, tags))
-            elif (tags.get('leisure') == 'park' or tags.get('landuse') in ('grass', 'village_green', 'park', 'recreation_ground', 'meadow') or tags.get('natural') in ('wood', 'scrub')) and len(refs) >= 3:
-                coords = [nodes[r] for r in refs]
-                park_polygons.append((coords, tags))
-            elif 'highway' in tags and len(refs) >= 2:
-                coords = [nodes[r] for r in refs]
-                h_type = tags.get('highway', '')
-
-                layer_val = 0
-                try:
-                    layer_val = int(tags.get('layer', '0') or 0)
-                except (ValueError, TypeError):
-                    pass
-
-                is_bridge = (tags.get('bridge') in ('yes', 'viaduct', 'cantilever', 'movable')) or (layer_val > 0)
-                is_tunnel = (
-                    h_type in (
-                        'motorway', 'motorway_link',
-                        'trunk', 'trunk_link',
-                        'primary', 'primary_link',
-                        'secondary', 'secondary_link',
-                        'tertiary', 'tertiary_link',
-                        'residential', 'unclassified',
-                    )
-                    and tags.get('tunnel') == 'yes'
-                )
-
-                if is_bridge:
-                    if h_type in ('footway', 'path', 'pedestrian', 'steps', 'cycleway'):
-                        pedestrian_bridges.append((coords, tags, refs))
-                    else:
-                        civil_bridges.append((coords, tags, refs))
-                elif is_tunnel:
-                    tunnels.append((coords, tags, refs))
-                else:
-                    highways.append((coords, tags, refs))
-
-                for r in refs:
-                    node_highway_count[r] = node_highway_count.get(r, 0) + 1
+            coords = [nodes[r] for r in refs]
+            if _any_in_bbox(coords, bbox):
+                if 'building' in tags and len(refs) >= 3:
+                    buildings.append((coords, tags))
+                elif (tags.get('leisure') == 'park' or tags.get('landuse') in ('grass', 'village_green', 'park', 'recreation_ground', 'meadow') or tags.get('natural') in ('wood', 'scrub')) and len(refs) >= 3:
+                    park_polygons.append((coords, tags))
+                elif 'highway' in tags and len(refs) >= 2:
+                    _classify_osm_way(coords, tags, refs, highways, civil_bridges, pedestrian_bridges, tunnels, node_highway_count)
             elem.clear()
 
-    # Intersecciones: Nodos que conectan múltiples vías
-    intersections = []
-    for nid, count in node_highway_count.items():
-        if count >= 2 and nid in nodes:
-            intersections.append(nodes[nid])
+    intersections = [nodes[nid] for nid, count in node_highway_count.items() if count >= 2 and nid in nodes and _in_bbox(nodes[nid][0], nodes[nid][1], bbox)]
+    if not include_nodes:
+        nodes.clear()
 
     print(f"[OSM] Geometrías procesadas: {len(buildings)} edificios, {len(highways)} calles a nivel,")
     print(f"      {len(civil_bridges)} puentes civiles/viaductos, {len(pedestrian_bridges)} puentes peatonales,")
@@ -230,3 +232,18 @@ def parse_osm_data(xml_data):
     print(f"      {len(traffic_signals)} semáforos, {len(crossings)} pasos de cebra, {len(intersections)} intersecciones.")
 
     return nodes, buildings, highways, traffic_signals, crossings, intersections, trees, park_polygons, civil_bridges, pedestrian_bridges, tunnels
+
+
+def parse_osm_file(xml_path, bbox=None, include_nodes=True):
+    """Parsea un XML OSM directo desde disco en streaming (sin copiar el archivo entero a RAM)."""
+    if not xml_path or not os.path.exists(xml_path):
+        return {}, [], [], [], [], [], [], [], [], [], []
+    return _parse_osm_stream(xml_path, bbox=bbox, include_nodes=include_nodes)
+
+
+def parse_osm_data(xml_data, bbox=None, include_nodes=True):
+    if not xml_data:
+        return {}, [], [], [], [], [], [], [], [], [], []
+    import io
+    raw_bytes = xml_data.encode('utf-8') if isinstance(xml_data, str) else xml_data
+    return _parse_osm_stream(io.BytesIO(raw_bytes), bbox=bbox, include_nodes=include_nodes)

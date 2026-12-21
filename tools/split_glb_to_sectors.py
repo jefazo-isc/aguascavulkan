@@ -137,96 +137,89 @@ def _read_prim_to_disk_array(f, bin_offset, gltf_json, prim):
     return cx, cz, arr, indices
 
 
-def main():
-    glb_in = "models/aguascalientes_sector1.glb"
-    sectors_dir = "models/sectors"
-    manifest_out = "models/sectors.json"
+def _iter_macro_primitives(f, bin_offset, gltf_json, prims, prim_indices, bounds_acc):
+    """Lee, deduplica y cede primitivas de un solo macro-sector sin retener el GLB completo en RAM."""
+    for pidx in prim_indices:
+        cx, cz, verts, indices = _read_prim_to_disk_array(f, bin_offset, gltf_json, prims[pidx])
+        expanded = verts[indices]
+        del verts, indices
+        u_verts, c_idx, idx_ctype, _ = deduplicate_chunk(expanded)
+        del expanded
+        bounds_acc["min"] = np.minimum(bounds_acc["min"], u_verts["pos"].min(axis=0))
+        bounds_acc["max"] = np.maximum(bounds_acc["max"], u_verts["pos"].max(axis=0))
+        yield (cx, cz, u_verts, c_idx, idx_ctype)
 
-    if not os.path.exists(glb_in):
-        print(f"Error: {glb_in} no existe.")
-        sys.exit(1)
 
+def split_glb_to_sectors(glb_in, sectors_dir="models/sectors", manifest_out="models/sectors.json"):
+    """Divide un GLB v2 cuantizado en sectores 1024 m procesando un macro-sector a la vez."""
     os.makedirs(sectors_dir, exist_ok=True)
-
-    with open(glb_in, "rb") as f:
-        magic, version, _ = struct.unpack("<III", f.read(12))
-        if magic != GLB_MAGIC or version != 2:
-            print(f"Error: {glb_in} no es un GLB v2 válido.")
-            sys.exit(1)
-        chunk0_len, chunk0_type = struct.unpack("<II", f.read(8))
-        if chunk0_type != GLB_CHUNK_JSON:
-            print(f"Error: chunk 0 de {glb_in} no es JSON.")
-            sys.exit(1)
-        gltf_json = json.loads(f.read(chunk0_len).decode("utf-8"))
-        if KHR_QUANT_EXT not in gltf_json.get("extensionsRequired", []):
-            print(
-                f"Error: {glb_in} es un GLB legacy sin {KHR_QUANT_EXT}. "
-                "Regenera primero con tools/generate_sector.py."
-            )
-            sys.exit(1)
-        chunk1_hdr = f.read(8)
-        if len(chunk1_hdr) != 8:
-            print(f"Error: chunk BIN faltante en {glb_in}.")
-            sys.exit(1)
-        _, chunk1_type = struct.unpack("<II", chunk1_hdr)
-        if chunk1_type != GLB_CHUNK_BIN:
-            print(f"Error: chunk 1 de {glb_in} no es BIN.")
-            sys.exit(1)
-        bin_offset = f.tell()
-
-        prims = gltf_json["meshes"][0]["primitives"]
-        macro_groups = {}
-        for prim in prims:
-            cx, cz, u_verts, indices = _read_prim_to_disk_array(f, bin_offset, gltf_json, prim)
-            mx = cx // CHUNKS_PER_MACRO
-            mz = cz // CHUNKS_PER_MACRO
-            macro_groups.setdefault((mx, mz), []).append((cx, cz, u_verts, indices))
-
     sector_manifest_list = []
     total_verts = 0
     total_bytes_written = 0
 
-    for mx, mz in sorted(macro_groups.keys()):
-        raw_prims = macro_groups[(mx, mz)]
-        out_prims = []
-        sec_min = np.array([1e9, 1e9, 1e9], dtype=np.float32)
-        sec_max = np.array([-1e9, -1e9, -1e9], dtype=np.float32)
-        for cx, cz, verts, indices in raw_prims:
-            expanded = verts[indices]
-            u_verts, c_idx, idx_ctype, _ = deduplicate_chunk(expanded)
-            p_min = u_verts["pos"].min(axis=0)
-            p_max = u_verts["pos"].max(axis=0)
-            sec_min = np.minimum(sec_min, p_min)
-            sec_max = np.maximum(sec_max, p_max)
-            out_prims.append((cx, cz, u_verts, c_idx, idx_ctype))
+    with open(glb_in, "rb") as f:
+        magic, version, _ = struct.unpack("<III", f.read(12))
+        if magic != GLB_MAGIC or version != 2:
+            raise ValueError(f"{glb_in} no es un GLB v2 válido.")
+        chunk0_len, chunk0_type = struct.unpack("<II", f.read(8))
+        if chunk0_type != GLB_CHUNK_JSON:
+            raise ValueError(f"chunk 0 de {glb_in} no es JSON.")
+        gltf_json = json.loads(f.read(chunk0_len).decode("utf-8"))
+        if KHR_QUANT_EXT not in gltf_json.get("extensionsRequired", []):
+            raise ValueError(
+                f"{glb_in} es un GLB legacy sin {KHR_QUANT_EXT}. "
+                "Regenera primero con tools/generate_sector.py."
+            )
+        chunk1_hdr = f.read(8)
+        if len(chunk1_hdr) != 8:
+            raise ValueError(f"chunk BIN faltante en {glb_in}.")
+        _, chunk1_type = struct.unpack("<II", chunk1_hdr)
+        if chunk1_type != GLB_CHUNK_BIN:
+            raise ValueError(f"chunk 1 de {glb_in} no es BIN.")
+        bin_offset = f.tell()
 
-        sec_rel_path = f"models/sectors/sector_{mx}_{mz}.glb"
-        written_bytes, sec_verts, _ = write_glb_primitives(
-            sec_rel_path,
-            out_prims,
-            generator="StreetVulkan Modular Sector v2 (<99MB)",
-            max_bytes=MAX_FILE_BYTES,
-        )
-        total_bytes_written += written_bytes
-        total_verts += sec_verts
+        # Agrupar solo índices de primitiva (pocos KB) antes de leer geometría
+        prims = gltf_json["meshes"][0]["primitives"]
+        macro_groups = {}
+        for pidx, prim in enumerate(prims):
+            extras = prim.get("extras", {})
+            mx = int(extras.get("cx", 0)) // CHUNKS_PER_MACRO
+            mz = int(extras.get("cz", 0)) // CHUNKS_PER_MACRO
+            macro_groups.setdefault((mx, mz), []).append(pidx)
 
-        sector_manifest_list.append({
-            "mx": mx,
-            "mz": mz,
-            "file": sec_rel_path,
-            "vert_count": sec_verts,
-            "size_mb": round(written_bytes / (1024 * 1024), 2),
-            "aabb": {
-                "min_x": round(float(sec_min[0]), 2),
-                "min_y": round(float(sec_min[1]), 2),
-                "min_z": round(float(sec_min[2]), 2),
-                "max_x": round(float(sec_max[0]), 2),
-                "max_y": round(float(sec_max[1]), 2),
-                "max_z": round(float(sec_max[2]), 2),
-            },
-        })
+        for mx, mz in sorted(macro_groups.keys()):
+            bounds_acc = {
+                "min": np.array([1e9, 1e9, 1e9], dtype=np.float32),
+                "max": np.array([-1e9, -1e9, -1e9], dtype=np.float32),
+            }
+            sec_rel_path = os.path.join(sectors_dir, f"sector_{mx}_{mz}.glb")
+            written_bytes, sec_verts, _ = write_glb_primitives(
+                sec_rel_path,
+                _iter_macro_primitives(f, bin_offset, gltf_json, prims, macro_groups[(mx, mz)], bounds_acc),
+                generator="StreetVulkan Modular Sector v2 (<99MB)",
+                max_bytes=MAX_FILE_BYTES,
+            )
+            total_bytes_written += written_bytes
+            total_verts += sec_verts
+            sec_min, sec_max = bounds_acc["min"], bounds_acc["max"]
 
-    # Manifiesto maestro ligero (sin chunks[] duplicados; GLB es fuente única de verdad)
+            sector_manifest_list.append({
+                "mx": mx,
+                "mz": mz,
+                "file": sec_rel_path,
+                "vert_count": sec_verts,
+                "size_mb": round(written_bytes / (1024 * 1024), 2),
+                "aabb": {
+                    "min_x": round(float(sec_min[0]), 2),
+                    "min_y": round(float(sec_min[1]), 2),
+                    "min_z": round(float(sec_min[2]), 2),
+                    "max_x": round(float(sec_max[0]), 2),
+                    "max_y": round(float(sec_max[1]), 2),
+                    "max_z": round(float(sec_max[2]), 2),
+                },
+            })
+
+    # Manifiesto maestro ligero escrito atómicamente (sin chunks[] duplicados)
     manifest_data = {
         "macro_size": MACRO_SIZE,
         "chunk_size": CHUNK_SIZE,
@@ -235,11 +228,30 @@ def main():
         "max_allowed_file_mb": 99.0,
         "sectors": sector_manifest_list,
     }
-    with open(manifest_out, "w", encoding="utf-8") as f:
-        json.dump(manifest_data, f, indent=2)
+    tmp_manifest = f"{manifest_out}.{os.getpid()}.tmp"
+    try:
+        with open(tmp_manifest, "w", encoding="utf-8") as mf:
+            json.dump(manifest_data, mf, indent=2)
+        os.replace(tmp_manifest, manifest_out)
+    finally:
+        if os.path.exists(tmp_manifest):
+            os.remove(tmp_manifest)
 
     max_actual_mb = max((s["size_mb"] for s in sector_manifest_list), default=0.0)
     print(f"[División] {len(sector_manifest_list)} sectores escritos | max={max_actual_mb:.2f} MB | total={total_bytes_written / (1024 * 1024):.2f} MB")
+    return manifest_data
+
+
+def main():
+    glb_in = "models/aguascalientes_sector1.glb"
+    if not os.path.exists(glb_in):
+        print(f"Error: {glb_in} no existe.")
+        sys.exit(1)
+    try:
+        split_glb_to_sectors(glb_in)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

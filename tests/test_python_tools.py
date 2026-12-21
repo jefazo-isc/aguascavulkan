@@ -823,5 +823,144 @@ class TestGenerateSatelliteKtx2(unittest.TestCase):
         self.assertEqual(generate_satellite_ktx2.downsample_mip_linear(rgb[:, :1, :]).shape, (5, 1, 3))
 
 
+class TestLowRamStreamingPipeline(unittest.TestCase):
+    def test_streaming_export_handles_split_blocks_and_sector_bounds(self):
+        import tempfile
+        import gltf_writer
+
+        def _v(x, y, z):
+            return ((x, y, z), (0.0, 1.0, 0.0), (0.0, 0.0), (1.0, 1.0, 1.0, 1.0), 0.0, 0)
+
+        mb = gltf_writer.FastMeshBuilder()
+        # Triangulo partido entre bloques (2 + 1) en sector (0, 0) y otro fuera en (2, 0)
+        mb.add_vertices([_v(10.0, 0.0, 10.0), _v(20.0, 0.0, 10.0)])
+        mb.add_vertices([_v(15.0, 0.0, 20.0), _v(2500.0, 0.0, 10.0), _v(2510.0, 0.0, 10.0), _v(2505.0, 0.0, 20.0)])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            glb = os.path.join(tmpdir, "sec.glb")
+            chk = os.path.join(tmpdir, "chk.json")
+            uniq = gltf_writer.export_glb_and_chunks(glb, chk, mb, sector_bounds=(0, 0))
+            self.assertEqual(uniq, 3)
+            self.assertEqual(mb.vertex_count, 0)
+            self.assertTrue(os.path.isfile(glb))
+            self.assertTrue(os.path.isfile(chk))
+            leftovers = [n for n in os.listdir(tmpdir) if n.endswith(".tmp")]
+            self.assertEqual(leftovers, [])
+            with open(chk, "r", encoding="utf-8") as cf:
+                cdata = json.load(cf)
+            self.assertEqual(len(cdata["chunks"]), 1)
+            self.assertEqual((cdata["chunks"][0]["cx"], cdata["chunks"][0]["cz"]), (0, 0))
+
+    def test_write_glb_primitives_generator_and_max_bytes_cleanup(self):
+        import tempfile
+        import numpy as np
+        import gltf_writer
+
+        verts = np.zeros(3, dtype=gltf_writer.VERTEX_DISK_DTYPE)
+        verts["pos"] = [(0, 0, 0), (1, 0, 0), (0, 0, 1)]
+        verts["norm"] = (0, 127, 0)
+        idx = np.array([0, 1, 2], dtype="<u2")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_ok = os.path.join(tmpdir, "gen.glb")
+            n_bytes, u_v, n_i = gltf_writer.write_glb_primitives(
+                out_ok, ((cx, 0, verts, idx, 5123) for cx in (0, 1))
+            )
+            self.assertGreater(n_bytes, 0)
+            self.assertEqual((u_v, n_i), (6, 6))
+            self.assertEqual([n for n in os.listdir(tmpdir) if n.endswith(".tmp")], [])
+
+            out_big = os.path.join(tmpdir, "big.glb")
+            with self.assertRaises(ValueError):
+                gltf_writer.write_glb_primitives(out_big, iter([(0, 0, verts, idx, 5123)]), max_bytes=32)
+            self.assertFalse(os.path.exists(out_big))
+            self.assertEqual([n for n in os.listdir(tmpdir) if n.endswith(".tmp")], [])
+
+    def test_split_glb_to_sectors_streaming(self):
+        import tempfile
+        import gltf_writer
+        import split_glb_to_sectors
+
+        def _v(x, z):
+            return ((x, 0.0, z), (0.0, 1.0, 0.0), (0.0, 0.0), (1.0, 1.0, 1.0, 1.0), 0.0, 0)
+
+        mb = gltf_writer.FastMeshBuilder()
+        mb.add_vertices([
+            _v(10.0, 10.0), _v(20.0, 10.0), _v(15.0, 20.0),       # sector (0, 0)
+            _v(1100.0, 10.0), _v(1110.0, 10.0), _v(1105.0, 20.0), # sector (1, 0)
+        ])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            glb_in = os.path.join(tmpdir, "city.glb")
+            sec_dir = os.path.join(tmpdir, "sectors")
+            manifest_out = os.path.join(tmpdir, "sectors.json")
+            gltf_writer.export_glb_and_chunks(glb_in, None, mb)
+            manifest = split_glb_to_sectors.split_glb_to_sectors(glb_in, sectors_dir=sec_dir, manifest_out=manifest_out)
+            self.assertEqual(manifest["sector_count"], 2)
+            self.assertEqual(manifest["total_verts"], 6)
+            self.assertTrue(os.path.isfile(os.path.join(sec_dir, "sector_0_0.glb")))
+            self.assertTrue(os.path.isfile(os.path.join(sec_dir, "sector_1_0.glb")))
+            self.assertEqual([n for n in os.listdir(sec_dir) if n.endswith(".tmp")], [])
+            self.assertEqual([n for n in os.listdir(tmpdir) if n.endswith(".tmp")], [])
+
+    def test_parse_osm_file_bbox_and_no_nodes(self):
+        import tempfile
+        import osm_extractor
+
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6">
+  <node id="1" lat="21.880" lon="-102.296"><tag k="highway" v="traffic_signals"/></node>
+  <node id="2" lat="21.881" lon="-102.296"/>
+  <node id="3" lat="21.990" lon="-102.100"><tag k="highway" v="traffic_signals"/></node>
+  <node id="4" lat="21.991" lon="-102.100"/>
+  <way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+  <way id="20"><nd ref="3"/><nd ref="4"/><tag k="highway" v="residential"/></way>
+</osm>"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as tf:
+            tf.write(xml)
+            xml_path = tf.name
+        try:
+            res = osm_extractor.parse_osm_file(xml_path, bbox=(-102.30, 21.87, -102.29, 21.89), include_nodes=False)
+            nodes, _, highways, signals = res[0], res[1], res[2], res[3]
+            self.assertEqual(nodes, {})
+            self.assertEqual(len(highways), 1)
+            self.assertEqual(len(signals), 1)
+        finally:
+            os.remove(xml_path)
+
+    def test_sector_v2_validator_and_resume_skip(self):
+        import tempfile
+        from unittest import mock
+        import generate_sector
+        import gltf_writer
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            v2_glb = os.path.join(tmpdir, "sector_0_0.glb")
+            mb = gltf_writer.FastMeshBuilder()
+            mb.add_vertices([
+                ((0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0), (1, 1, 1, 1), 0.0, 0),
+                ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0), (1, 1, 1, 1), 0.0, 0),
+                ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0), (0.0, 0.0), (1, 1, 1, 1), 0.0, 0),
+            ])
+            gltf_writer.export_glb_and_chunks(v2_glb, None, mb)
+            self.assertTrue(generate_sector._is_valid_v2_sector_glb(v2_glb))
+
+            bad_glb = os.path.join(tmpdir, "legacy.glb")
+            with open(bad_glb, "wb") as bf:
+                bf.write(b"not a glb")
+            self.assertFalse(generate_sector._is_valid_v2_sector_glb(bad_glb))
+
+            with mock.patch.object(generate_sector, "_load_valid_manifest_sectors", return_value={(0, 0)}):
+                with mock.patch("subprocess.run") as run_mock:
+                    run_mock.return_value = mock.Mock(returncode=0)
+                    rc = generate_sector._run_sectors_isolated(
+                        [(0, 0), (-1, -5)], "Test", resume=True, min_avail_mb=1,
+                    )
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(run_mock.call_count, 1)
+                    called_cmd = run_mock.call_args[0][0]
+                    self.assertIn("-1", called_cmd)
+                    self.assertIn("-5", called_cmd)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,9 +24,9 @@ if tools_dir not in sys.path:
 
 # Módulos del motor procedural
 from geo_dem import geo_to_meters, TerrainElevation, MeshElevationGrid, M_PER_LAT, get_meters_per_lon
-from osm_extractor import fetch_osm_data, parse_osm_data
+from osm_extractor import fetch_osm_data, parse_osm_data, parse_osm_file
 from cv_patch_analyzer import SatellitePatchAnalyzer
-from open_buildings_fetcher import merge_and_densify_buildings
+from open_buildings_fetcher import merge_and_densify_buildings, _iter_geojson_features
 from procedural_props import make_building_3d, make_tree_3d, make_grass_patch, make_rolcar_elevated_sign_3d
 from street_wiring import generate_rolcar_wiring_for_sector
 from celestial_stars import generate_aguascalientes_night_sky
@@ -154,12 +154,174 @@ def get_available_ram_mb() -> int:
     return 4096
 
 
-def configure_anti_freeze(single_sector: bool = False):
+def get_process_rss_mb() -> int:
+    """Lee VmRSS real del proceso desde /proc/self/status en MB."""
+    try:
+        with open("/proc/self/status", "r") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) // 1024
+    except Exception:
+        pass
+    return 0
+
+
+def _is_valid_v2_sector_glb(path: str) -> bool:
+    """Valida rápidamente el encabezado de un GLB v2 cuantizado sin cargar su geometría."""
+    import json
+    import struct
+    if not path or not os.path.exists(path):
+        return False
+    try:
+        with open(path, "rb") as f:
+            hdr = f.read(20)
+            if len(hdr) < 20:
+                return False
+            magic, ver, _, jlen, jtype = struct.unpack("<IIIII", hdr)
+            if magic != 0x46546C67 or ver != 2 or jtype != 0x4E4F534A or jlen <= 0 or jlen > 16 * 1024 * 1024:
+                return False
+            meta = json.loads(f.read(jlen).decode("utf-8"))
+            return "KHR_mesh_quantization" in meta.get("extensionsRequired", [])
+    except Exception:
+        return False
+
+
+def _load_valid_manifest_sectors(manifest_path: str = "models/sectors.json"):
+    """Devuelve el conjunto (mx, mz) ya presente en el manifiesto con un GLB v2 válido."""
+    import json
+    valid = set()
+    if not os.path.exists(manifest_path):
+        return valid
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            for s in json.load(mf).get("sectors", []):
+                if _is_valid_v2_sector_glb(s.get("file", "")):
+                    valid.add((int(s["mx"]), int(s["mz"])))
+    except Exception:
+        pass
+    return valid
+
+
+def _write_manifest_atomic(manifest_path: str, manifest: dict):
+    """Escribe models/sectors.json atómicamente para evitar corrupción ante interrupciones."""
+    import json
+    tmp_path = f"{manifest_path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as mf:
+            json.dump(manifest, mf, indent=2)
+        os.replace(tmp_path, manifest_path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def _discover_city_sectors(macro_size: float = 1024.0):
+    """Descubre sectores (mx, mz) con edificios o vías usando streaming puro (sin geometría 3D en RAM)."""
+    origin_lat, origin_lon = 21.8807, -102.2965
+    sectors = set()
+    osm_cache = "models/osm_tercer_anillo.xml"
+    if os.path.exists(osm_cache):
+        _, _, highways, _, _, _, _, _, civil_b, ped_b, tunnels = parse_osm_file(osm_cache, include_nodes=False)
+        for group in (highways, civil_b, ped_b, tunnels):
+            for entry in group:
+                for lat, lon in entry[0]:
+                    x, z = geo_to_meters(lat, lon, origin_lat, origin_lon)
+                    sectors.add((int(math.floor(x / macro_size)), int(math.floor(z / macro_size))))
+        del highways, civil_b, ped_b, tunnels
+        gc.collect()
+
+    ring_files = (
+        "models/overture_primer_anillo.geojson",
+        "models/overture_segundo_anillo.geojson",
+        "models/overture_tercer_anillo.geojson",
+    )
+    for rf in ring_files:
+        if not os.path.exists(rf):
+            continue
+        for feat in _iter_geojson_features(rf):
+            geom = feat.get("geometry")
+            if not geom or geom.get("type") != "Polygon":
+                continue
+            coords = geom["coordinates"][0]
+            if not coords:
+                continue
+            lon, lat = coords[0]
+            x, z = geo_to_meters(lat, lon, origin_lat, origin_lon)
+            sectors.add((int(math.floor(x / macro_size)), int(math.floor(z / macro_size))))
+
+    return sorted(sectors)
+
+
+def _check_ram_headroom(min_avail_mb: int, label: str):
+    """Aborta limpiamente si la RAM disponible cae a un nivel crítico (evita congelar el SO)."""
+    avail = get_available_ram_mb()
+    if avail < min_avail_mb:
+        print(f"[Anti-Freeze] RAM crítica en {label}: disponible={avail} MB < {min_avail_mb} MB. Abortando de forma segura.")
+        sys.exit(2)
+
+
+def _run_sectors_isolated(sectors, label: str, macro_size: float = 1024.0,
+                          min_avail_mb: int = 1200, max_wait_s: int = 60,
+                          resume: bool = False, max_ram_mb: Optional[int] = None) -> int:
+    """Ejecuta un sector por subproceso aislado para que el SO libere el 100% del heap entre sectores."""
+    import subprocess
+    if resume:
+        already_done = _load_valid_manifest_sectors()
+        before = len(sectors)
+        sectors = [s for s in sectors if s not in already_done]
+        print(f"[{label}] --resume activo: {before - len(sectors)} sectores v2 válidos omitidos, {len(sectors)} pendientes.")
+
+    if not sectors:
+        print(f"[{label}] No hay sectores pendientes.")
+        return 0
+
+    print(f"[{label}] Generando {len(sectors)} macro-sectores en subprocesos aislados (min_avail={min_avail_mb} MB)...")
+    env = os.environ.copy()
+    env["MALLOC_ARENA_MAX"] = "2"
+    env["OMP_NUM_THREADS"] = "1"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+
+    done = 0
+    failed = 0
+    for idx, (sx, sz) in enumerate(sectors, start=1):
+        avail = get_available_ram_mb()
+        waited = 0
+        while avail < min_avail_mb and waited < max_wait_s:
+            print(f"[Anti-Freeze] RAM disponible baja ({avail} MB < {min_avail_mb} MB), esperando 2s ({waited}/{max_wait_s}s)...")
+            time.sleep(2.0)
+            waited += 2
+            avail = get_available_ram_mb()
+        if avail < min_avail_mb:
+            print(f"[Anti-Freeze] Abortando lote tras {done} sectores completados (RAM disponible={avail} MB). Reanuda con --resume.")
+            return 2
+
+        cmd = [sys.executable, os.path.abspath(__file__), "--sector", str(sx), str(sz), "--sector-size", str(macro_size)]
+        if max_ram_mb is not None:
+            cmd.extend(["--max-ram-mb", str(max_ram_mb)])
+        print(f"\n[{idx}/{len(sectors)}] {label} sector ({sx}, {sz}) [RAM libre={avail} MB]...")
+        res = subprocess.run(cmd, env=env)
+        if res.returncode == 0:
+            done += 1
+        else:
+            failed += 1
+            print(f"[{label}] Advertencia: sector ({sx}, {sz}) salió con código {res.returncode}")
+            if res.returncode == 2:
+                print(f"[{label}] Deteniendo lote por límite de RAM. Reanuda con --resume.")
+                return 2
+
+    print(f"[{label}] Lote finalizado: {done} exitosos, {failed} con error.")
+    return 0 if failed == 0 else 1
+
+
+def configure_anti_freeze(single_sector: bool = False, max_ram_mb: Optional[int] = None):
     """
     Configura el motor Anti-Freeze para StreetVulkan:
     - Prioridad de fondo en el scheduler del SO (nice 15) para evitar caídas de FPS en el escritorio.
     - Reserva de 1 núcleo de CPU para el compositor X11/Wayland y el sistema operativo.
-    - Tope duro de memoria virtual/RAM (RLIMIT_AS) para impedir que Python entre en swap y trabe el equipo.
+    - Tope duro de memoria por proceso (RLIMIT_AS) para impedir que Python entre en swap y trabe el equipo.
     """
     os.environ.setdefault("MALLOC_ARENA_MAX", "2")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -184,7 +346,12 @@ def configure_anti_freeze(single_sector: bool = False):
     try:
         import resource
         avail_mb = get_available_ram_mb()
-        cap_mb = min(1800, max(768, int(avail_mb * 0.55))) if single_sector else max(1536, int(avail_mb * 0.70))
+        if max_ram_mb is not None:
+            cap_mb = max(512, int(max_ram_mb))
+        elif single_sector:
+            cap_mb = min(1800, max(1024, int(avail_mb * 0.55)))
+        else:
+            cap_mb = min(4096, max(1536, int(avail_mb * 0.65)))
         cap_bytes = cap_mb * 1024 * 1024
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)
         if hard == resource.RLIM_INFINITY or cap_bytes < hard:
@@ -205,6 +372,30 @@ def parse_args():
     parser.add_argument(
         "--sector", "-s", nargs=2, type=int, metavar=("X", "Z"), default=None,
         help="Generar un único macro-sector espacial quirúrgico (ej. --sector 0 0)"
+    )
+    parser.add_argument(
+        "--all-sectors", action="store_true",
+        help="Regenerar toda la ciudad sector por sector en subprocesos aislados (bajo uso de RAM, cero swap)"
+    )
+    parser.add_argument(
+        "--missing-sectors", action="store_true",
+        help="Generar solo sectores faltantes o legacy v1 fuera de models/sectors.json en subprocesos aislados"
+    )
+    parser.add_argument(
+        "--bbox-sectors", nargs=4, type=int, metavar=("MX0", "MZ0", "MX1", "MZ1"), default=None,
+        help="Regenerar un rectángulo inclusivo de macro-sectores en subprocesos aislados"
+    )
+    parser.add_argument(
+        "--resume", action="store_true",
+        help="En modos por lotes, omitir sectores ya válidos (GLB v2) en models/sectors.json"
+    )
+    parser.add_argument(
+        "--max-ram-mb", type=int, default=None,
+        help="Tope máximo de RAM virtual por proceso en MB (default: calculado según MemAvailable)"
+    )
+    parser.add_argument(
+        "--min-avail-mb", type=int, default=1200,
+        help="RAM libre mínima del sistema (MB) para lanzar cada sector en modos por lotes (default: 1200)"
     )
     parser.add_argument(
         "--tunnel-sectors", action="store_true",
@@ -233,13 +424,13 @@ def parse_args():
     return parser.parse_args()
 
 
-def _run_tunnel_sectors_isolated(macro_size: float):
+def _run_tunnel_sectors_isolated(macro_size: float, min_avail_mb: int = 1200, resume: bool = False, max_ram_mb: Optional[int] = None):
     """Regenera en subprocesos aislados (uno a la vez) cada macro-sector que toca pasos a desnivel."""
-    import subprocess
     origin_lat, origin_lon = 21.8807, -102.2965
-    osm_xml = fetch_osm_data(-102.37, 21.80, -102.245, 21.95, cache_file="models/osm_tercer_anillo.xml")
-    _, _, _, _, _, _, _, _, _, _, tunnels = parse_osm_data(osm_xml)
-    del osm_xml
+    osm_cache = "models/osm_tercer_anillo.xml"
+    if not os.path.exists(osm_cache):
+        fetch_osm_data(-102.37, 21.80, -102.245, 21.95, cache_file=osm_cache)
+    _, _, _, _, _, _, _, _, _, _, tunnels = parse_osm_file(osm_cache, include_nodes=False)
     gc.collect()
 
     sectors = set()
@@ -256,7 +447,6 @@ def _run_tunnel_sectors_isolated(macro_size: float):
             for sz in range(sz0, sz1 + 1):
                 sectors.add((sx, sz))
 
-    # Filtrar solo sectores que existan en models/sectors.json (evita crear sectores vacíos fuera de mapa)
     manifest_path = "models/sectors.json"
     if os.path.exists(manifest_path):
         import json
@@ -266,30 +456,19 @@ def _run_tunnel_sectors_isolated(macro_size: float):
     else:
         sectors = sorted(sectors)
 
-    print(f"[Batch Seguro] Regenerando {len(sectors)} macro-sectores con túneles en subprocesos aislados...")
-    env = os.environ.copy()
-    env["MALLOC_ARENA_MAX"] = "2"
-    env["OMP_NUM_THREADS"] = "1"
-    for idx, (sx, sz) in enumerate(sectors, start=1):
-        avail = get_available_ram_mb()
-        while avail < 900:
-            print(f"[Anti-Freeze] RAM disponible baja ({avail} MB), esperando 2s...")
-            time.sleep(2.0)
-            avail = get_available_ram_mb()
-        print(f"\n[{idx}/{len(sectors)}] Subproceso aislado para sector ({sx}, {sz}) [RAM libre={avail} MB]...")
-        res = subprocess.run([sys.executable, os.path.abspath(__file__), "--sector", str(sx), str(sz)], env=env)
-        if res.returncode != 0:
-            print(f"[Batch Seguro] Advertencia: sector ({sx}, {sz}) salió con código {res.returncode}")
-    print("[Batch Seguro] Todos los macro-sectores con pasos a desnivel regenerados sin swap.")
+    return _run_sectors_isolated(
+        sectors, "Batch Seguro", macro_size=macro_size,
+        min_avail_mb=min_avail_mb, resume=resume, max_ram_mb=max_ram_mb,
+    )
 
 
-def _run_rolcar_sectors_isolated():
+def _run_rolcar_sectors_isolated(macro_size: float = 1024.0, min_avail_mb: int = 1200, resume: bool = False, max_ram_mb: Optional[int] = None):
     """Regenera en subprocesos aislados todos los macro-sectores que contienen sucursales Rolcar."""
-    import json, subprocess
+    import json
     rolcar_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models", "rolcar_aguascalientes.json")
     if not os.path.exists(rolcar_path):
         print("[Rolcar] Ejecuta primero python3 tools/extract_rolcar.py")
-        return
+        return 1
     with open(rolcar_path, "r", encoding="utf-8") as rf:
         branches = json.load(rf).get("branches", [])
     sectors = {(int(b["mx"]), int(b["mz"])) for b in branches}
@@ -301,30 +480,20 @@ def _run_rolcar_sectors_isolated():
     else:
         sectors = sorted(sectors)
 
-    print(f"[Batch Rolcar] Regenerando {len(sectors)} macro-sectores con sucursales Rolcar en subprocesos aislados...")
-    env = os.environ.copy()
-    env["MALLOC_ARENA_MAX"] = "2"
-    env["OMP_NUM_THREADS"] = "1"
-    for idx, (sx, sz) in enumerate(sectors, start=1):
-        avail = get_available_ram_mb()
-        while avail < 900:
-            print(f"[Anti-Freeze] RAM disponible baja ({avail} MB), esperando 2s...")
-            time.sleep(2.0)
-            avail = get_available_ram_mb()
-        print(f"\n[{idx}/{len(sectors)}] Subproceso aislado Rolcar para sector ({sx}, {sz}) [RAM libre={avail} MB]...")
-        res = subprocess.run([sys.executable, os.path.abspath(__file__), "--sector", str(sx), str(sz)], env=env)
-        if res.returncode != 0:
-            print(f"[Batch Rolcar] Advertencia: sector ({sx}, {sz}) salió con código {res.returncode}")
-    print("[Batch Rolcar] Todos los macro-sectores con sucursales Rolcar regenerados sin swap.")
+    return _run_sectors_isolated(
+        sectors, "Batch Rolcar", macro_size=macro_size,
+        min_avail_mb=min_avail_mb, resume=resume, max_ram_mb=max_ram_mb,
+    )
 
 
-def _run_ring3_sectors_isolated(macro_size: float):
+def _run_ring3_sectors_isolated(macro_size: float, min_avail_mb: int = 1200, resume: bool = False, max_ram_mb: Optional[int] = None):
     """Regenera en subprocesos aislados todos los macro-sectores del Tercer Anillo (Av. Siglo XXI: perímetro y área completa)."""
-    import subprocess, json
+    import json
     origin_lat, origin_lon = 21.8807, -102.2965
-    osm_xml = fetch_osm_data(-102.37, 21.80, -102.245, 21.95, cache_file="models/osm_tercer_anillo.xml")
-    _, _, highways, _, _, _, _, _, _, _, _ = parse_osm_data(osm_xml)
-    del osm_xml
+    osm_cache = "models/osm_tercer_anillo.xml"
+    if not os.path.exists(osm_cache):
+        fetch_osm_data(-102.37, 21.80, -102.245, 21.95, cache_file=osm_cache)
+    _, _, highways, _, _, _, _, _, _, _, tunnels = parse_osm_file(osm_cache, include_nodes=False)
     gc.collect()
 
     sectors = set()
@@ -445,44 +614,65 @@ def _run_ring3_sectors_isolated(macro_size: float):
     else:
         sectors = sorted(sectors)
 
-    print(f"[Batch Tercer Anillo] Regenerando {len(sectors)} macro-sectores del Tercer Anillo (perímetro y área completa) en subprocesos aislados...")
-    env = os.environ.copy()
-    env["MALLOC_ARENA_MAX"] = "2"
-    env["OMP_NUM_THREADS"] = "1"
-    for idx, (sx, sz) in enumerate(sectors, start=1):
-        avail = get_available_ram_mb()
-        while avail < 900:
-            print(f"[Anti-Freeze] RAM disponible baja ({avail} MB), esperando 2s...")
-            time.sleep(2.0)
-            avail = get_available_ram_mb()
-        print(f"\n[{idx}/{len(sectors)}] Subproceso aislado Tercer Anillo para sector ({sx}, {sz}) [RAM libre={avail} MB]...")
-        res = subprocess.run([sys.executable, os.path.abspath(__file__), "--sector", str(sx), str(sz)], env=env)
-        if res.returncode != 0:
-            print(f"[Batch Tercer Anillo] Advertencia: sector ({sx}, {sz}) salió con código {res.returncode}")
-    print("[Batch Tercer Anillo] Todos los macro-sectores de Tercer Anillo regenerados sin swap.")
+    return _run_sectors_isolated(
+        sectors, "Batch Tercer Anillo", macro_size=macro_size,
+        min_avail_mb=min_avail_mb, resume=resume, max_ram_mb=max_ram_mb,
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. Master Orchestrator
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _dispatch_batch_mode(args) -> Optional[int]:
+    """Despacha modos por lotes aislados; devuelve código de salida o None si es ejecución directa."""
+    if args.all_sectors:
+        configure_anti_freeze(single_sector=True, max_ram_mb=args.max_ram_mb)
+        sectors = _discover_city_sectors(args.sector_size)
+        return _run_sectors_isolated(
+            sectors, "Batch Ciudad", macro_size=args.sector_size,
+            min_avail_mb=args.min_avail_mb, resume=args.resume, max_ram_mb=args.max_ram_mb,
+        )
+    if args.missing_sectors:
+        configure_anti_freeze(single_sector=True, max_ram_mb=args.max_ram_mb)
+        sectors = _discover_city_sectors(args.sector_size)
+        return _run_sectors_isolated(
+            sectors, "Batch Faltantes", macro_size=args.sector_size,
+            min_avail_mb=args.min_avail_mb, resume=True, max_ram_mb=args.max_ram_mb,
+        )
+    if args.bbox_sectors is not None:
+        configure_anti_freeze(single_sector=True, max_ram_mb=args.max_ram_mb)
+        mx0, mz0, mx1, mz1 = args.bbox_sectors
+        sectors = [(mx, mz) for mx in range(min(mx0, mx1), max(mx0, mx1) + 1)
+                   for mz in range(min(mz0, mz1), max(mz0, mz1) + 1)]
+        return _run_sectors_isolated(
+            sectors, "Batch BBox", macro_size=args.sector_size,
+            min_avail_mb=args.min_avail_mb, resume=args.resume, max_ram_mb=args.max_ram_mb,
+        )
+    if args.tunnel_sectors:
+        configure_anti_freeze(single_sector=True, max_ram_mb=args.max_ram_mb)
+        return _run_tunnel_sectors_isolated(args.sector_size, min_avail_mb=args.min_avail_mb, resume=args.resume, max_ram_mb=args.max_ram_mb)
+    if args.ring3_sectors:
+        configure_anti_freeze(single_sector=True, max_ram_mb=args.max_ram_mb)
+        return _run_ring3_sectors_isolated(args.sector_size, min_avail_mb=args.min_avail_mb, resume=args.resume, max_ram_mb=args.max_ram_mb)
+    if args.rolcar_sectors:
+        configure_anti_freeze(single_sector=True, max_ram_mb=args.max_ram_mb)
+        return _run_rolcar_sectors_isolated(args.sector_size, min_avail_mb=args.min_avail_mb, resume=args.resume, max_ram_mb=args.max_ram_mb)
+    return None
+
+
 def generate_sector():
     t_start = time.time()
     args = parse_args()
-    if args.tunnel_sectors:
-        configure_anti_freeze(single_sector=True)
-        _run_tunnel_sectors_isolated(args.sector_size)
-        return
-    if args.ring3_sectors:
-        configure_anti_freeze(single_sector=True)
-        _run_ring3_sectors_isolated(args.sector_size)
-        return
-    if args.rolcar_sectors:
-        configure_anti_freeze(single_sector=True)
-        _run_rolcar_sectors_isolated()
+    batch_rc = _dispatch_batch_mode(args)
+    if batch_rc is not None:
+        if batch_rc != 0:
+            sys.exit(batch_rc)
         return
     is_single_sector = (args.sector is not None)
-    configure_anti_freeze(single_sector=is_single_sector)
+    configure_anti_freeze(single_sector=is_single_sector, max_ram_mb=args.max_ram_mb)
+    if not is_single_sector and get_available_ram_mb() < 6144:
+        print("[Aviso RAM] Modo monolítico usa mucha RAM; usa --all-sectors (o --missing-sectors) para generar sector por sector sin swap.")
 
     origin_lat = 21.8807
     origin_lon = -102.2965
@@ -538,9 +728,18 @@ def generate_sector():
     rivers_geo = getattr(terrain, "rivers", [])
     get_real_topography_py = terrain.get_real_topography
 
-    # ── Datos OSM ──
-    osm_xml = fetch_osm_data(min_lon, min_lat, max_lon, max_lat, cache_file="models/osm_tercer_anillo.xml")
-    nodes, osm_buildings, highways, traffic_signals, crossings, intersections, osm_trees, park_polygons, civil_bridges, pedestrian_bridges, tunnels = parse_osm_data(osm_xml)
+    # ── Datos OSM (streaming directo desde disco + filtro bbox en modo sector) ──
+    osm_cache = "models/osm_tercer_anillo.xml"
+    if not os.path.exists(osm_cache):
+        fetch_osm_data(min_lon, min_lat, max_lon, max_lat, cache_file=osm_cache)
+    osm_bbox = None
+    if is_single_sector:
+        pad_lon = 160.0 / get_meters_per_lon(origin_lat)
+        pad_lat = 160.0 / M_PER_LAT
+        osm_bbox = (min_lon - pad_lon, min_lat - pad_lat, max_lon + pad_lon, max_lat + pad_lat)
+    nodes, osm_buildings, highways, traffic_signals, crossings, intersections, osm_trees, park_polygons, civil_bridges, pedestrian_bridges, tunnels = parse_osm_file(
+        osm_cache, bbox=osm_bbox, include_nodes=False
+    )
 
     # ── Malla de Elevación ──
     print(f"[Malla] Malla de elevación ({cols}x{rows} quads)...")
@@ -657,8 +856,8 @@ def generate_sector():
     gc.collect()
 
     # ── Nomenclatura Urbana, Cruces Peatonales y Señalización ──
-    init_street_naming(highways, osm_xml, origin_lat, origin_lon)
-    del osm_xml, nodes
+    init_street_naming(highways, osm_cache, origin_lat, origin_lon)
+    del nodes
     gc.collect()
 
     print("[Malla Tráfico] Generando semáforos e intersecciones...")
@@ -781,13 +980,14 @@ def generate_sector():
     del corner_signs
     gc.collect()
 
-    # Procesar edificios en lotes pequeños de 1,500 para mantener el heap Python mínimo (cero swap)
+    # Procesar edificios en lotes pequeños de 750 para mantener el heap Python mínimo (cero swap)
     del highways
     gc.collect()
-    BATCH_SIZE = 1500
+    BATCH_SIZE = 750
     total_buildings = len(all_buildings)
     print(f"[Malla] Generando {total_buildings:,} edificios reales (lotes de {BATCH_SIZE:,} con RAM acotada)...")
     for b_start in range(0, total_buildings, BATCH_SIZE):
+        _check_ram_headroom(500, f"lote edificios {b_start}")
         b_batch = all_buildings[b_start : b_start + BATCH_SIZE]
         batch_verts = []
         for b in b_batch:
@@ -1012,15 +1212,15 @@ def generate_sector():
                     })
                 manifest["sector_count"] = len(manifest.get("sectors", []))
                 manifest["total_verts"] = sum(s.get("vert_count", 0) for s in manifest.get("sectors", []))
-                with open(manifest_path, "w") as mf:
-                    json.dump(manifest, mf, indent=2)
+                _write_manifest_atomic(manifest_path, manifest)
                 print(f"[SectorSystem] Manifiesto ligero models/sectors.json actualizado para sector ({sec_x}, {sec_z}): {exported_verts:,} vértices únicos, sector_count={manifest['sector_count']}.")
             except Exception as e:
                 print(f"[SectorSystem] Advertencia actualizando manifiesto: {e}")
 
     elapsed = time.time() - t_start
+    rss_mb = get_process_rss_mb()
     print("=" * 65)
-    print(f"  GENERACIÓN COMPLETA en {elapsed:.2f}s!")
+    print(f"  GENERACIÓN COMPLETA en {elapsed:.2f}s! (RSS actual={rss_mb} MB)")
     print(f"  Vértices totales: {exported_verts:,}")
     print(f"  Árboles plantados: {trees_planted}")
     print(f"  Archivo GLB: {glb_out}")

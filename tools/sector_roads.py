@@ -5,6 +5,7 @@ Extracted from tools/generate_sector.py.
 """
 
 import math
+import os
 import random
 from collections import defaultdict
 import xml.etree.ElementTree as ET
@@ -718,8 +719,15 @@ def build_postal_code_index(
     if not osm_xml:
         return pc_spatial_grid
     try:
-        raw_bytes = osm_xml.encode('utf-8') if isinstance(osm_xml, str) else osm_xml
-        for _, elem in ET.iterparse(io.BytesIO(raw_bytes), events=('end',)):
+        # Acepta tanto ruta de archivo XML (streaming directo desde disco) como string/bytes XML
+        if isinstance(osm_xml, (str, os.PathLike)) and "<" not in str(osm_xml):
+            if not os.path.exists(osm_xml):
+                return pc_spatial_grid
+            source = osm_xml
+        else:
+            raw_bytes = osm_xml.encode('utf-8') if isinstance(osm_xml, str) else osm_xml
+            source = io.BytesIO(raw_bytes)
+        for _, elem in ET.iterparse(source, events=('end',)):
             if elem.tag == 'node':
                 pc = None
                 for tag in elem.findall('tag'):
