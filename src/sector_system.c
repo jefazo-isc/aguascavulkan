@@ -219,8 +219,18 @@ static int parse_prim_extras_coords(const cgltf_primitive *prim, int *outCx, int
     return 1;
 }
 
-static int extract_sector_prim_desc(const cgltf_primitive *prim, const char *filepath,
-                                    size_t primIdx, SectorPrimDesc *out) {
+/* Especificación de formato y tamaño de un atributo glTF v2 cuantizado. */
+typedef struct {
+    const cgltf_accessor *acc;
+    cgltf_type type;
+    cgltf_component_type compType;
+    int normalized;
+    size_t elemBytes;
+    const char *formatErr;
+} SectorAttrSpec;
+
+/* Asocia los accessors estándar y custom de una primitiva glTF v2. */
+static void bind_sector_prim_attributes(const cgltf_primitive *prim, SectorPrimDesc *out) {
     memset(out, 0, sizeof(*out));
     for (cgltf_size a = 0; a < prim->attributes_count; a++) {
         const cgltf_attribute *attr = &prim->attributes[a];
@@ -234,98 +244,121 @@ static int extract_sector_prim_desc(const cgltf_primitive *prim, const char *fil
         }
     }
     out->indices = prim->indices;
+}
 
-    if (!out->pos || !out->norm || !out->uv || !out->col || !out->em || !out->mat || !out->indices) {
-        fprintf(stderr,
-                "[SectorSystem] Error: formato GLB legacy/incompleto en %s (prim %zu). "
-                "Se requiere POSITION, NORMAL, TEXCOORD_0, COLOR_0, _EMISSION, _MAT_ID e indices.\n",
-                filepath, primIdx);
-        return 0;
+/* Verifica presencia y conteo consistente de los atributos requeridos. */
+static int validate_sector_prim_counts(const SectorPrimDesc *out, const char *filepath, size_t primIdx) {
+    const cgltf_accessor *required[7] = {
+        out->pos, out->norm, out->uv, out->col, out->em, out->mat, out->indices
+    };
+    for (size_t i = 0; i < 7; i++) {
+        if (!required[i]) {
+            fprintf(stderr,
+                    "[SectorSystem] Error: formato GLB legacy/incompleto en %s (prim %zu). "
+                    "Se requiere POSITION, NORMAL, TEXCOORD_0, COLOR_0, _EMISSION, _MAT_ID e indices.\n",
+                    filepath, primIdx);
+            return 0;
+        }
     }
 
     cgltf_size vcount = out->pos->count;
-    if (vcount == 0 ||
-        out->norm->count != vcount ||
-        out->uv->count != vcount ||
-        out->col->count != vcount ||
-        out->em->count != vcount ||
-        out->mat->count != vcount) {
+    if (vcount == 0) {
         fprintf(stderr, "[SectorSystem] Error: conteos de atributos inconsistentes en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
+    for (size_t i = 1; i < 6; i++) {
+        if (required[i]->count != vcount) {
+            fprintf(stderr, "[SectorSystem] Error: conteos de atributos inconsistentes en %s (prim %zu)\n",
+                    filepath, primIdx);
+            return 0;
+        }
+    }
+    return 1;
+}
 
-    if (out->pos->type != cgltf_type_vec3 || out->pos->component_type != cgltf_component_type_r_32f ||
-        out->pos->normalized || !out->pos->has_min || !out->pos->has_max) {
+/* Valida tipos, normalización y límites de bufferView para atributos de vértice. */
+static int validate_sector_vertex_specs(const SectorPrimDesc *out, const char *filepath, size_t primIdx) {
+    const SectorAttrSpec specs[6] = {
+        { out->pos,  cgltf_type_vec3,   cgltf_component_type_r_32f, 0, 12,
+          "POSITION inválida, normalizada o sin min/max" },
+        { out->norm, cgltf_type_vec3,   cgltf_component_type_r_8,   1,  3,
+          "NORMAL debe ser VEC3 BYTE normalized (v2)" },
+        { out->uv,   cgltf_type_vec2,   cgltf_component_type_r_16u, 1,  4,
+          "TEXCOORD_0 debe ser VEC2 UNSIGNED_SHORT normalized (v2)" },
+        { out->col,  cgltf_type_vec4,   cgltf_component_type_r_8u,  1,  4,
+          "COLOR_0 debe ser VEC4 UNSIGNED_BYTE normalized (v2)" },
+        { out->em,   cgltf_type_scalar, cgltf_component_type_r_32f, 0,  4,
+          "_EMISSION debe ser SCALAR FLOAT sin normalizar" },
+        { out->mat,  cgltf_type_scalar, cgltf_component_type_r_8u,  0,  1,
+          "_MAT_ID debe ser SCALAR UNSIGNED_BYTE entero" }
+    };
+
+    for (size_t i = 0; i < 6; i++) {
+        const SectorAttrSpec *s = &specs[i];
+        int isNorm = s->acc->normalized ? 1 : 0;
+        if (s->acc->type != s->type || s->acc->component_type != s->compType || isNorm != s->normalized) {
+            fprintf(stderr, "[SectorSystem] Error: %s en %s (prim %zu)\n", s->formatErr, filepath, primIdx);
+            return 0;
+        }
+        if (!accessor_range_valid(s->acc, s->elemBytes)) {
+            fprintf(stderr, "[SectorSystem] Error: bufferView truncado o fuera de rango en %s (prim %zu)\n",
+                    filepath, primIdx);
+            return 0;
+        }
+    }
+
+    if (!out->pos->has_min || !out->pos->has_max) {
         fprintf(stderr, "[SectorSystem] Error: POSITION inválida, normalizada o sin min/max en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
-    if (out->norm->type != cgltf_type_vec3 || out->norm->component_type != cgltf_component_type_r_8 ||
-        !out->norm->normalized) {
-        fprintf(stderr, "[SectorSystem] Error: NORMAL debe ser VEC3 BYTE normalized (v2) en %s (prim %zu)\n",
-                filepath, primIdx);
-        return 0;
-    }
-    if (out->uv->type != cgltf_type_vec2 || out->uv->component_type != cgltf_component_type_r_16u ||
-        !out->uv->normalized) {
-        fprintf(stderr, "[SectorSystem] Error: TEXCOORD_0 debe ser VEC2 UNSIGNED_SHORT normalized (v2) en %s (prim %zu)\n",
-                filepath, primIdx);
-        return 0;
-    }
-    if (out->col->type != cgltf_type_vec4 || out->col->component_type != cgltf_component_type_r_8u ||
-        !out->col->normalized) {
-        fprintf(stderr, "[SectorSystem] Error: COLOR_0 debe ser VEC4 UNSIGNED_BYTE normalized (v2) en %s (prim %zu)\n",
-                filepath, primIdx);
-        return 0;
-    }
-    if (out->em->type != cgltf_type_scalar || out->em->component_type != cgltf_component_type_r_32f ||
-        out->em->normalized) {
-        fprintf(stderr, "[SectorSystem] Error: _EMISSION debe ser SCALAR FLOAT sin normalizar en %s (prim %zu)\n",
-                filepath, primIdx);
-        return 0;
-    }
-    if (out->mat->type != cgltf_type_scalar || out->mat->component_type != cgltf_component_type_r_8u ||
-        out->mat->normalized) {
-        fprintf(stderr, "[SectorSystem] Error: _MAT_ID debe ser SCALAR UNSIGNED_BYTE entero en %s (prim %zu)\n",
-                filepath, primIdx);
-        return 0;
-    }
-    if (out->indices->type != cgltf_type_scalar || out->indices->count == 0 || out->indices->normalized ||
-        (out->indices->component_type != cgltf_component_type_r_16u &&
-         out->indices->component_type != cgltf_component_type_r_32u)) {
+    return 1;
+}
+
+/* Valida que el accessor de índices sea triangular uint16/uint32 y esté en rango. */
+static int validate_sector_prim_indices(const cgltf_accessor *indices, const char *filepath, size_t primIdx) {
+    int isU16 = (indices->component_type == cgltf_component_type_r_16u);
+    int isU32 = (indices->component_type == cgltf_component_type_r_32u);
+    if (indices->type != cgltf_type_scalar || indices->count == 0 || indices->normalized || (!isU16 && !isU32)) {
         fprintf(stderr, "[SectorSystem] Error: indices inválidos (se requiere uint16/uint32 sin normalizar) en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
-    if ((out->indices->count % 3) != 0) {
+    if ((indices->count % 3) != 0) {
         fprintf(stderr, "[SectorSystem] Error: indices no múltiplo de 3 en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
-
-    size_t idxElemSize = (out->indices->component_type == cgltf_component_type_r_16u) ? 2 : 4;
-    if (!accessor_range_valid(out->pos, 12) ||
-        !accessor_range_valid(out->norm, 3) ||
-        !accessor_range_valid(out->uv, 4) ||
-        !accessor_range_valid(out->col, 4) ||
-        !accessor_range_valid(out->em, 4) ||
-        !accessor_range_valid(out->mat, 1) ||
-        !accessor_range_valid(out->indices, idxElemSize)) {
+    size_t idxElemSize = isU16 ? 2 : 4;
+    if (!accessor_range_valid(indices, idxElemSize)) {
         fprintf(stderr, "[SectorSystem] Error: bufferView truncado o fuera de rango en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
+    return 1;
+}
 
-    if (!isfinite(out->pos->min[0]) || !isfinite(out->pos->min[1]) || !isfinite(out->pos->min[2]) ||
-        !isfinite(out->pos->max[0]) || !isfinite(out->pos->max[1]) || !isfinite(out->pos->max[2]) ||
-        out->pos->min[0] > out->pos->max[0] ||
-        out->pos->min[1] > out->pos->max[1] ||
-        out->pos->min[2] > out->pos->max[2]) {
-        fprintf(stderr, "[SectorSystem] Error: AABB inválido en POSITION en %s (prim %zu)\n",
-                filepath, primIdx);
-        return 0;
+/* Comprueba que el AABB declarado en POSITION sea finito y no invertido. */
+static int validate_sector_prim_aabb(const cgltf_accessor *pos, const char *filepath, size_t primIdx) {
+    for (int axis = 0; axis < 3; axis++) {
+        if (!isfinite(pos->min[axis]) || !isfinite(pos->max[axis]) || pos->min[axis] > pos->max[axis]) {
+            fprintf(stderr, "[SectorSystem] Error: AABB inválido en POSITION en %s (prim %zu)\n",
+                    filepath, primIdx);
+            return 0;
+        }
     }
+    return 1;
+}
+
+/* Extrae y valida el descriptor completo de una primitiva triangular v2. */
+static int extract_sector_prim_desc(const cgltf_primitive *prim, const char *filepath,
+                                    size_t primIdx, SectorPrimDesc *out) {
+    bind_sector_prim_attributes(prim, out);
+    if (!validate_sector_prim_counts(out, filepath, primIdx)) return 0;
+    if (!validate_sector_vertex_specs(out, filepath, primIdx)) return 0;
+    if (!validate_sector_prim_indices(out->indices, filepath, primIdx)) return 0;
+    if (!validate_sector_prim_aabb(out->pos, filepath, primIdx)) return 0;
 
     (void)parse_prim_extras_coords(prim, &out->cx, &out->cz);
     return 1;
@@ -496,9 +529,8 @@ static int collect_sector_primitives(const cgltf_data *data, const char *filepat
     return 1;
 }
 
-SectorStagedData* sector_system_read_glb(const char *filepath) {
-    if (!filepath || filepath[0] == '\0') return NULL;
-
+/* Parsea un GLB v2 y verifica que declare KHR_mesh_quantization. */
+static cgltf_data* load_sector_glb_data(const char *filepath) {
     cgltf_options options = {0};
     cgltf_data *data = NULL;
     cgltf_result res = cgltf_parse_file(&options, filepath, &data);
@@ -522,6 +554,86 @@ SectorStagedData* sector_system_read_glb(const char *filepath) {
         cgltf_free(data);
         return NULL;
     }
+    return data;
+}
+
+/* Reserva la estructura de staging CPU junto con arreglos de vértices e índices. */
+static SectorStagedData* alloc_sector_staged(size_t totalVerts, size_t totalIndexBytes) {
+    SectorStagedData *staged = (SectorStagedData *)calloc(1, sizeof(SectorStagedData));
+    if (!staged) return NULL;
+    staged->vertices = (Vertex *)malloc(totalVerts * sizeof(Vertex));
+    staged->indices = (uint8_t *)calloc(1, totalIndexBytes > 0 ? totalIndexBytes : 1);
+    if (!staged->vertices || !staged->indices) {
+        sector_system_free_staged(staged);
+        return NULL;
+    }
+    return staged;
+}
+
+/* Expande un AABB acumulado con los límites de un chunk recién decodificado. */
+static void expand_sector_aabb(AABB *dst, const AABB *src, int isFirst) {
+    if (isFirst) {
+        *dst = *src;
+        return;
+    }
+    if (src->min_x < dst->min_x) dst->min_x = src->min_x;
+    if (src->min_y < dst->min_y) dst->min_y = src->min_y;
+    if (src->min_z < dst->min_z) dst->min_z = src->min_z;
+    if (src->max_x > dst->max_x) dst->max_x = src->max_x;
+    if (src->max_y > dst->max_y) dst->max_y = src->max_y;
+    if (src->max_z > dst->max_z) dst->max_z = src->max_z;
+}
+
+/* Decodifica vértices, índices (uint16 en offset 0 o uint32 alineado a 4B) y metadatos de un chunk. */
+static int populate_staged_prim(SectorStagedData *staged, int idx, const SectorPrimDesc *d,
+                                const char *filepath, size_t u32BaseByteOffset,
+                                size_t *vertCursor, uint32_t *u16ElemCursor, uint32_t *u32ElemCursor) {
+    if (!decode_prim_vertices(d, staged->vertices + *vertCursor, filepath, (size_t)idx)) {
+        return 0;
+    }
+
+    Chunk *chk = &staged->chunks[idx];
+    memset(chk, 0, sizeof(Chunk));
+    chk->cx = d->cx;
+    chk->cz = d->cz;
+    chk->count = (uint32_t)d->indices->count;
+    chk->vertexOffset = (int32_t)(*vertCursor);
+    chk->aabb.min_x = (float)d->pos->min[0];
+    chk->aabb.min_y = (float)d->pos->min[1];
+    chk->aabb.min_z = (float)d->pos->min[2];
+    chk->aabb.max_x = (float)d->pos->max[0];
+    chk->aabb.max_y = (float)d->pos->max[1];
+    chk->aabb.max_z = (float)d->pos->max[2];
+
+    uint8_t *dstIdx = NULL;
+    if (d->indices->component_type == cgltf_component_type_r_16u) {
+        chk->indexIs32Bit = 0;
+        chk->indexByteOffset = 0;
+        chk->start = *u16ElemCursor;
+        dstIdx = staged->indices + (size_t)(*u16ElemCursor) * 2;
+        *u16ElemCursor += (uint32_t)d->indices->count;
+    } else {
+        chk->indexIs32Bit = 1;
+        chk->indexByteOffset = (uint32_t)u32BaseByteOffset;
+        chk->start = *u32ElemCursor;
+        dstIdx = staged->indices + u32BaseByteOffset + (size_t)(*u32ElemCursor) * 4;
+        *u32ElemCursor += (uint32_t)d->indices->count;
+    }
+
+    if (!decode_prim_indices(d, dstIdx, filepath, (size_t)idx)) {
+        return 0;
+    }
+    expand_sector_aabb(&staged->aabb, &chk->aabb, idx == 0);
+    *vertCursor += d->pos->count;
+    return 1;
+}
+
+/* Lee un macro-sector GLB v2 completo a memoria staging de CPU. */
+SectorStagedData* sector_system_read_glb(const char *filepath) {
+    if (!filepath || filepath[0] == '\0') return NULL;
+
+    cgltf_data *data = load_sector_glb_data(filepath);
+    if (!data) return NULL;
 
     SectorPrimDesc descs[MAX_CHUNKS_PER_SECTOR];
     int pCount = 0;
@@ -532,6 +644,7 @@ SectorStagedData* sector_system_read_glb(const char *filepath) {
         return NULL;
     }
 
+    /* Alineación a 4 bytes entre el bloque uint16 y el bloque uint32 para vkCmdBindIndexBuffer. */
     if (u16Bytes > SIZE_MAX - 3u) {
         cgltf_free(data);
         return NULL;
@@ -541,17 +654,9 @@ SectorStagedData* sector_system_read_glb(const char *filepath) {
         cgltf_free(data);
         return NULL;
     }
-    size_t totalIndexBytes = u32BaseByteOffset + u32Bytes;
 
-    SectorStagedData *staged = (SectorStagedData *)calloc(1, sizeof(SectorStagedData));
+    SectorStagedData *staged = alloc_sector_staged(totalVerts, u32BaseByteOffset + u32Bytes);
     if (!staged) {
-        cgltf_free(data);
-        return NULL;
-    }
-    staged->vertices = (Vertex *)malloc(totalVerts * sizeof(Vertex));
-    staged->indices = (uint8_t *)calloc(1, totalIndexBytes > 0 ? totalIndexBytes : 1);
-    if (!staged->vertices || !staged->indices) {
-        sector_system_free_staged(staged);
         cgltf_free(data);
         return NULL;
     }
@@ -559,67 +664,17 @@ SectorStagedData* sector_system_read_glb(const char *filepath) {
     size_t vertCursor = 0;
     uint32_t u16ElemCursor = 0;
     uint32_t u32ElemCursor = 0;
-
     for (int i = 0; i < pCount; i++) {
-        const SectorPrimDesc *d = &descs[i];
-        if (!decode_prim_vertices(d, staged->vertices + vertCursor, filepath, (size_t)i)) {
+        if (!populate_staged_prim(staged, i, &descs[i], filepath, u32BaseByteOffset,
+                                  &vertCursor, &u16ElemCursor, &u32ElemCursor)) {
             sector_system_free_staged(staged);
             cgltf_free(data);
             return NULL;
         }
-
-        Chunk *chk = &staged->chunks[i];
-        memset(chk, 0, sizeof(Chunk));
-        chk->cx = d->cx;
-        chk->cz = d->cz;
-        chk->count = (uint32_t)d->indices->count;
-        chk->vertexOffset = (int32_t)vertCursor;
-        chk->aabb.min_x = (float)d->pos->min[0];
-        chk->aabb.min_y = (float)d->pos->min[1];
-        chk->aabb.min_z = (float)d->pos->min[2];
-        chk->aabb.max_x = (float)d->pos->max[0];
-        chk->aabb.max_y = (float)d->pos->max[1];
-        chk->aabb.max_z = (float)d->pos->max[2];
-
-        if (d->indices->component_type == cgltf_component_type_r_16u) {
-            chk->indexIs32Bit = 0;
-            chk->indexByteOffset = 0;
-            chk->start = u16ElemCursor;
-            if (!decode_prim_indices(d, staged->indices + (size_t)u16ElemCursor * 2, filepath, (size_t)i)) {
-                sector_system_free_staged(staged);
-                cgltf_free(data);
-                return NULL;
-            }
-            u16ElemCursor += (uint32_t)d->indices->count;
-        } else {
-            chk->indexIs32Bit = 1;
-            chk->indexByteOffset = (uint32_t)u32BaseByteOffset;
-            chk->start = u32ElemCursor;
-            if (!decode_prim_indices(d, staged->indices + u32BaseByteOffset + (size_t)u32ElemCursor * 4,
-                                     filepath, (size_t)i)) {
-                sector_system_free_staged(staged);
-                cgltf_free(data);
-                return NULL;
-            }
-            u32ElemCursor += (uint32_t)d->indices->count;
-        }
-
-        if (i == 0) {
-            staged->aabb = chk->aabb;
-        } else {
-            if (chk->aabb.min_x < staged->aabb.min_x) staged->aabb.min_x = chk->aabb.min_x;
-            if (chk->aabb.min_y < staged->aabb.min_y) staged->aabb.min_y = chk->aabb.min_y;
-            if (chk->aabb.min_z < staged->aabb.min_z) staged->aabb.min_z = chk->aabb.min_z;
-            if (chk->aabb.max_x > staged->aabb.max_x) staged->aabb.max_x = chk->aabb.max_x;
-            if (chk->aabb.max_y > staged->aabb.max_y) staged->aabb.max_y = chk->aabb.max_y;
-            if (chk->aabb.max_z > staged->aabb.max_z) staged->aabb.max_z = chk->aabb.max_z;
-        }
-
-        vertCursor += d->pos->count;
     }
 
     staged->vertexCount = (uint32_t)totalVerts;
-    staged->indexBytes = totalIndexBytes;
+    staged->indexBytes = u32BaseByteOffset + u32Bytes;
     staged->indexCount = (uint32_t)totalIndices;
     staged->chunkCount = pCount;
     cgltf_free(data);

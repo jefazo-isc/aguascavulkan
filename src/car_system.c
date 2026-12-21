@@ -342,12 +342,8 @@ static void spawn_car(Car* car, const RoadGraph* graph, float cam_x, float cam_z
 
 /* ---------- init / free ---------- */
 
-int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice,
-                    VkCommandPool commandPool, VkQueue graphicsQueue) {
-    memset(sys, 0, sizeof(CarSystem));
-    srand((unsigned)time(NULL));
-
-    /* --- Cargar mallas de coches --- */
+/* Carga los 6 modelos GLB de coches o genera un cubo mínimo de respaldo. */
+static int load_car_meshes(CarSystem* sys, size_t* outTotalVerts) {
     size_t total_verts = 0;
     for (int i = 0; i < NUM_CAR_TYPES; i++) {
         Mesh* m = gltf_load(CAR_GLB_FILES[i]);
@@ -355,15 +351,18 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
             fprintf(stderr, "[CarSystem] Fallback procedural para tipo %d (%s)\n",
                     i, CAR_GLB_FILES[i]);
             if (!m) m = calloc(1, sizeof(Mesh));
-            /* cubo mínimo de 6 vértices si falla la carga */
+            if (!m) return 0;
+            /* Cubo mínimo de 6 vértices si falla la carga. */
             if (!m->vertices) {
                 m->vertexCount = 6;
                 m->vertices = calloc(6, sizeof(Vertex));
-                if (m->vertices) {
-                    for (size_t k = 0; k < 6; k++) {
-                        m->vertices[k].a = 255;
-                        m->vertices[k].matId = MAT_CAR;
-                    }
+                if (!m->vertices) {
+                    free(m);
+                    return 0;
+                }
+                for (size_t k = 0; k < 6; k++) {
+                    m->vertices[k].a = 255;
+                    m->vertices[k].matId = MAT_CAR;
                 }
             }
         }
@@ -374,17 +373,26 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
         total_verts += drawVertCount;
     }
     sys->totalVertexCount = total_verts;
+    *outTotalVerts = total_verts;
+    return 1;
+}
 
-    /* --- Vertex buffer unificado para los 6 modelos en DEVICE_LOCAL --- */
+/* Libera cualquier malla temporal de coches aún retenida en CPU. */
+static void free_loaded_car_meshes(CarSystem* sys) {
+    for (int i = 0; i < NUM_CAR_TYPES; i++) {
+        if (sys->car_meshes[i]) {
+            obj_free(sys->car_meshes[i]);
+            sys->car_meshes[i] = NULL;
+        }
+    }
+}
+
+/* Expande índices y concatena los 6 tipos en un único arreglo de vértices. */
+static Vertex* build_combined_car_vertices(CarSystem* sys, size_t total_verts) {
     Vertex* combined = malloc(total_verts * sizeof(Vertex));
     if (!combined) {
-        for (int i = 0; i < NUM_CAR_TYPES; i++) {
-            if (sys->car_meshes[i]) {
-                obj_free(sys->car_meshes[i]);
-                sys->car_meshes[i] = NULL;
-            }
-        }
-        return 0;
+        free_loaded_car_meshes(sys);
+        return NULL;
     }
     size_t off = 0;
     for (int i = 0; i < NUM_CAR_TYPES; i++) {
@@ -402,18 +410,20 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
         obj_free(cm);
         sys->car_meshes[i] = NULL;
     }
+    return combined;
+}
 
-    VkDeviceSize vertexBufferSize = total_verts * sizeof(Vertex);
-    VkMemoryPropertyFlags host_flags =
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-
-    // 1. Buffer temporal Staging en HOST_VISIBLE | HOST_COHERENT
+/* Sube el vertex buffer unificado de coches a DEVICE_LOCAL vía staging. */
+static int upload_car_vertex_buffer(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice,
+                                    VkCommandPool commandPool, VkQueue graphicsQueue,
+                                    const Vertex* combined, VkDeviceSize vertexBufferSize,
+                                    VkMemoryPropertyFlags hostFlags) {
+    /* 1. Buffer temporal Staging en HOST_VISIBLE | HOST_COHERENT. */
     VkBuffer stagingBuffer = VK_NULL_HANDLE;
     VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
     if (!create_gpu_buffer(device, physDevice, vertexBufferSize,
-                           VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_flags,
+                           VK_BUFFER_USAGE_TRANSFER_SRC_BIT, hostFlags,
                            &stagingBuffer, &stagingMemory)) {
-        free(combined);
         return 0;
     }
 
@@ -421,9 +431,8 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
     vkMapMemory(device, stagingMemory, 0, vertexBufferSize, 0, &p);
     memcpy(p, combined, vertexBufferSize);
     vkUnmapMemory(device, stagingMemory);
-    free(combined);
 
-    // 2. Buffer destino definitivo en VRAM pura (DEVICE_LOCAL)
+    /* 2. Buffer destino definitivo en VRAM pura (DEVICE_LOCAL). */
     if (!create_gpu_buffer(device, physDevice, vertexBufferSize,
                            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
@@ -433,7 +442,7 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
         return 0;
     }
 
-    // 3. Copia Staging -> DEVICE_LOCAL vía Command Buffer
+    /* 3. Copia Staging -> DEVICE_LOCAL vía Command Buffer. */
     VkCommandBufferAllocateInfo cmdAlloc = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = commandPool,
@@ -448,13 +457,8 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
         };
         vkBeginCommandBuffer(uploadCmd, &bbi);
 
-        VkBufferCopy copyRegion = {
-            .srcOffset = 0,
-            .dstOffset = 0,
-            .size = vertexBufferSize
-        };
+        VkBufferCopy copyRegion = { .srcOffset = 0, .dstOffset = 0, .size = vertexBufferSize };
         vkCmdCopyBuffer(uploadCmd, stagingBuffer, sys->vertexBuffer, 1, &copyRegion);
-
         vkEndCommandBuffer(uploadCmd);
 
         VkSubmitInfo submitInfo = {
@@ -464,39 +468,68 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
         };
         vkQueueSubmit(graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
         vkQueueWaitIdle(graphicsQueue);
-
         vkFreeCommandBuffers(device, commandPool, 1, &uploadCmd);
     }
 
-    // 4. Liberación inmediata del staging buffer temporal
+    /* 4. Liberación inmediata del staging buffer temporal. */
     vkDestroyBuffer(device, stagingBuffer, NULL);
     vkFreeMemory(device, stagingMemory, NULL);
+    return 1;
+}
 
-    /* --- Instance buffers (NUM_CARS instancias × 96B por cada frame en vuelo) --- */
+/* Crea buffers de instancias por frame en vuelo y el dummy estático (tint.a=0). */
+static int create_car_instance_buffers(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice,
+                                       VkMemoryPropertyFlags hostFlags) {
     size_t inst_sz = NUM_CARS * sizeof(CarInstanceData);
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
         if (!create_gpu_buffer(device, physDevice, inst_sz,
-                               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host_flags,
+                               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, hostFlags,
                                &sys->instanceBuffers[i], &sys->instanceBufferMemories[i])) {
             return 0;
         }
-        vkMapMemory(device, sys->instanceBufferMemories[i], 0, inst_sz, 0, (void**)&sys->mappedInstanceDatas[i]);
+        vkMapMemory(device, sys->instanceBufferMemories[i], 0, inst_sz, 0,
+                    (void**)&sys->mappedInstanceDatas[i]);
     }
 
-    /* --- Static dummy buffer (1 instancia con tint.a=0) para terreno --- */
     if (!create_gpu_buffer(device, physDevice, sizeof(CarInstanceData),
-                           VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host_flags,
+                           VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, hostFlags,
                            &sys->staticDummyBuffer, &sys->staticDummyBufferMemory)) {
         return 0;
     }
-    CarInstanceData dummy; memset(&dummy, 0, sizeof(dummy));
-    /* matriz identidad */
-    dummy.model[0]=1.f; dummy.model[5]=1.f; dummy.model[10]=1.f; dummy.model[15]=1.f;
-    dummy.tint[0]=1.f; dummy.tint[1]=1.f; dummy.tint[2]=1.f; dummy.tint[3]=0.f; /* a=0 → estático */
+    CarInstanceData dummy;
+    memset(&dummy, 0, sizeof(dummy));
+    dummy.model[0] = 1.f; dummy.model[5] = 1.f; dummy.model[10] = 1.f; dummy.model[15] = 1.f;
+    dummy.tint[0] = 1.f; dummy.tint[1] = 1.f; dummy.tint[2] = 1.f; dummy.tint[3] = 0.f;
     void* dp = NULL;
     vkMapMemory(device, sys->staticDummyBufferMemory, 0, sizeof(CarInstanceData), 0, &dp);
     memcpy(dp, &dummy, sizeof(dummy));
     vkUnmapMemory(device, sys->staticDummyBufferMemory);
+    return 1;
+}
+
+/* Inicializa mallas, vertex buffer unificado y buffers de instancias de tráfico. */
+int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice,
+                    VkCommandPool commandPool, VkQueue graphicsQueue) {
+    memset(sys, 0, sizeof(CarSystem));
+    srand((unsigned)time(NULL));
+
+    size_t total_verts = 0;
+    if (!load_car_meshes(sys, &total_verts)) {
+        free_loaded_car_meshes(sys);
+        return 0;
+    }
+
+    Vertex* combined = build_combined_car_vertices(sys, total_verts);
+    if (!combined) return 0;
+
+    VkMemoryPropertyFlags host_flags =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    int uploaded = upload_car_vertex_buffer(sys, device, physDevice, commandPool, graphicsQueue,
+                                            combined, total_verts * sizeof(Vertex), host_flags);
+    free(combined);
+    if (!uploaded) return 0;
+
+    if (!create_car_instance_buffers(sys, device, physDevice, host_flags)) return 0;
 
     printf("[CarSystem] Listo: 6 tipos (%zu verts), %d instancias × %d buffers (96B/inst)\n",
            total_verts, NUM_CARS, MAX_FRAMES_IN_FLIGHT);

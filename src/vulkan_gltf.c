@@ -140,52 +140,58 @@ static int gltf_extract_prim_accessors(const cgltf_primitive* prim, GltfPrimAcce
     return 1;
 }
 
+/* Lee un vértice individual mediante la API genérica de cgltf_accessor. */
+static Vertex gltf_read_vertex_accessor(const GltfPrimAccessors* acc, size_t vIdx) {
+    float pos[3] = {0.0f, 0.0f, 0.0f};
+    cgltf_accessor_read_float(acc->pos, vIdx, pos, 3);
+
+    float n[3] = {0.0f, 1.0f, 0.0f};
+    if (acc->norm) {
+        cgltf_accessor_read_float(acc->norm, vIdx, n, 3);
+    }
+
+    float uv[2] = {0.0f, 0.0f};
+    if (acc->uv) {
+        cgltf_accessor_read_float(acc->uv, vIdx, uv, 2);
+    }
+
+    float col[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    if (acc->col) {
+        if (acc->col->type == cgltf_type_vec3) {
+            cgltf_accessor_read_float(acc->col, vIdx, col, 3);
+        } else {
+            cgltf_accessor_read_float(acc->col, vIdx, col, 4);
+        }
+    }
+
+    float emission = acc->matEmission;
+    if (acc->em) {
+        float em[1] = {0.0f};
+        cgltf_accessor_read_float(acc->em, vIdx, em, 1);
+        emission = em[0];
+    }
+
+    uint8_t matId = acc->uv ? MAT_ATLAS : MAT_SOLID;
+    if (acc->mat) {
+        cgltf_uint mid = 0;
+        if (cgltf_accessor_read_uint(acc->mat, vIdx, &mid, 1)) {
+            matId = (mid < MAT_ID_COUNT) ? (uint8_t)mid : MAT_SOLID;
+        }
+    }
+
+    return vertex_make(
+        pos[0], pos[1], pos[2],
+        n[0], n[1], n[2],
+        uv[0], uv[1],
+        col[0], col[1], col[2], col[3],
+        emission, matId);
+}
+
+/* Convierte todos los vértices de una primitiva usando lectura genérica de accessors. */
 static void gltf_write_prim_vertices_accessor(const GltfPrimAccessors* acc, Vertex* outVerts, size_t* vertWriteIdx) {
     size_t count = acc->pos->count;
     for (size_t vIdx = 0; vIdx < count; ++vIdx) {
-        float pos[3] = {0.0f, 0.0f, 0.0f};
-        cgltf_accessor_read_float(acc->pos, vIdx, pos, 3);
-
-        float n[3] = {0.0f, 1.0f, 0.0f};
-        if (acc->norm) {
-            cgltf_accessor_read_float(acc->norm, vIdx, n, 3);
-        }
-
-        float uv[2] = {0.0f, 0.0f};
-        if (acc->uv) {
-            cgltf_accessor_read_float(acc->uv, vIdx, uv, 2);
-        }
-
-        float col[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-        if (acc->col) {
-            if (acc->col->type == cgltf_type_vec3) {
-                cgltf_accessor_read_float(acc->col, vIdx, col, 3);
-            } else {
-                cgltf_accessor_read_float(acc->col, vIdx, col, 4);
-            }
-        }
-
-        float emission = acc->matEmission;
-        if (acc->em) {
-            float em[1] = {0.0f};
-            cgltf_accessor_read_float(acc->em, vIdx, em, 1);
-            emission = em[0];
-        }
-
-        uint8_t matId = acc->uv ? MAT_ATLAS : MAT_SOLID;
-        if (acc->mat) {
-            cgltf_uint mid = 0;
-            if (cgltf_accessor_read_uint(acc->mat, vIdx, &mid, 1)) {
-                matId = (mid < MAT_ID_COUNT) ? (uint8_t)mid : MAT_SOLID;
-            }
-        }
-
-        outVerts[(*vertWriteIdx)++] = vertex_make(
-            pos[0], pos[1], pos[2],
-            n[0], n[1], n[2],
-            uv[0], uv[1],
-            col[0], col[1], col[2], col[3],
-            emission, matId);
+        outVerts[(*vertWriteIdx)++] = gltf_read_vertex_accessor(acc, vIdx);
     }
 }
 
@@ -218,104 +224,84 @@ static int gltf_accessor_range_valid(const cgltf_accessor* acc, cgltf_size count
     return needed <= (acc->buffer_view->size - acc->offset);
 }
 
-static void gltf_write_prim_vertices_direct(const GltfPrimAccessors* acc, Vertex* outVerts, size_t* vertWriteIdx) {
+/* Valida formato exacto y rango seguro de un accessor cuantizado v2. */
+static int gltf_is_quantized_accessor(const cgltf_accessor* acc, cgltf_type type,
+                                      cgltf_component_type compType, int normalized,
+                                      cgltf_size count, size_t elemBytes) {
+    if (!acc || acc->type != type || acc->component_type != compType) return 0;
+    if ((acc->normalized ? 1 : 0) != normalized) return 0;
+    return gltf_accessor_range_valid(acc, count, elemBytes);
+}
+
+/* Comprueba si una primitiva cumple el layout cuantizado para copia directa a VRAM. */
+static int gltf_can_read_quantized_fast(const GltfPrimAccessors* acc, size_t count) {
+    if (count == 0) return 0;
+    if (!gltf_is_quantized_accessor(acc->pos, cgltf_type_vec3, cgltf_component_type_r_32f, 0, count, 12)) return 0;
+    if (!gltf_is_quantized_accessor(acc->norm, cgltf_type_vec3, cgltf_component_type_r_8, 1, count, 3)) return 0;
+    if (!gltf_is_quantized_accessor(acc->uv, cgltf_type_vec2, cgltf_component_type_r_16u, 1, count, 4)) return 0;
+    if (!gltf_is_quantized_accessor(acc->col, cgltf_type_vec4, cgltf_component_type_r_8u, 1, count, 4)) return 0;
+    if (!gltf_is_quantized_accessor(acc->em, cgltf_type_scalar, cgltf_component_type_r_32f, 0, count, 4)) return 0;
+    return gltf_is_quantized_accessor(acc->mat, cgltf_type_scalar, cgltf_component_type_r_8u, 0, count, 1);
+}
+
+/* Copia directa de vértices cuantizados v2 respetando byteStride de cada bufferView. */
+static void gltf_write_prim_vertices_quantized_fast(const GltfPrimAccessors* acc,
+                                                    Vertex* outVerts, size_t* vertWriteIdx) {
     size_t count = acc->pos->count;
-    const int fastQuantized =
-        count > 0 &&
-        acc->pos->type == cgltf_type_vec3 && acc->pos->component_type == cgltf_component_type_r_32f && !acc->pos->normalized &&
-        acc->norm && acc->norm->type == cgltf_type_vec3 && acc->norm->component_type == cgltf_component_type_r_8 && acc->norm->normalized &&
-        acc->uv && acc->uv->type == cgltf_type_vec2 && acc->uv->component_type == cgltf_component_type_r_16u && acc->uv->normalized &&
-        acc->col && acc->col->type == cgltf_type_vec4 && acc->col->component_type == cgltf_component_type_r_8u && acc->col->normalized &&
-        acc->em && acc->em->type == cgltf_type_scalar && acc->em->component_type == cgltf_component_type_r_32f && !acc->em->normalized &&
-        acc->mat && acc->mat->type == cgltf_type_scalar && acc->mat->component_type == cgltf_component_type_r_8u && !acc->mat->normalized &&
-        gltf_accessor_range_valid(acc->pos, count, 12) &&
-        gltf_accessor_range_valid(acc->norm, count, 3) &&
-        gltf_accessor_range_valid(acc->uv, count, 4) &&
-        gltf_accessor_range_valid(acc->col, count, 4) &&
-        gltf_accessor_range_valid(acc->em, count, 4) &&
-        gltf_accessor_range_valid(acc->mat, count, 1);
+    const uint8_t* posBase = gltf_accessor_data_ptr(acc->pos);
+    const uint8_t* normBase = gltf_accessor_data_ptr(acc->norm);
+    const uint8_t* uvBase = gltf_accessor_data_ptr(acc->uv);
+    const uint8_t* colBase = gltf_accessor_data_ptr(acc->col);
+    const uint8_t* emBase = gltf_accessor_data_ptr(acc->em);
+    const uint8_t* matBase = gltf_accessor_data_ptr(acc->mat);
 
-    if (fastQuantized) {
-        const uint8_t* posBase = gltf_accessor_data_ptr(acc->pos);
-        const uint8_t* normBase = gltf_accessor_data_ptr(acc->norm);
-        const uint8_t* uvBase = gltf_accessor_data_ptr(acc->uv);
-        const uint8_t* colBase = gltf_accessor_data_ptr(acc->col);
-        const uint8_t* emBase = gltf_accessor_data_ptr(acc->em);
-        const uint8_t* matBase = gltf_accessor_data_ptr(acc->mat);
-
-        size_t posStride = acc->pos->stride ? acc->pos->stride : sizeof(float) * 3;
-        size_t normStride = acc->norm->stride ? acc->norm->stride : 3;
-        size_t uvStride = acc->uv->stride ? acc->uv->stride : sizeof(uint16_t) * 2;
-        size_t colStride = acc->col->stride ? acc->col->stride : 4;
-        size_t emStride = acc->em->stride ? acc->em->stride : sizeof(float);
-        size_t matStride = acc->mat->stride ? acc->mat->stride : 1;
-
-        for (size_t vIdx = 0; vIdx < count; ++vIdx) {
-            if ((vIdx & 0x7FFFF) == 0) {
-                SDL_PumpEvents();
-            }
-            float pos[3];
-            int8_t norm[3];
-            uint16_t uv[2];
-            uint8_t col[4];
-            float em;
-            memcpy(pos, posBase + vIdx * posStride, sizeof(pos));
-            memcpy(norm, normBase + vIdx * normStride, sizeof(norm));
-            memcpy(uv, uvBase + vIdx * uvStride, sizeof(uv));
-            memcpy(col, colBase + vIdx * colStride, sizeof(col));
-            memcpy(&em, emBase + vIdx * emStride, sizeof(em));
-            uint8_t mid = matBase[vIdx * matStride];
-            if (mid >= MAT_ID_COUNT) mid = MAT_SOLID;
-
-            Vertex* v = &outVerts[(*vertWriteIdx)++];
-            v->x = pos[0]; v->y = pos[1]; v->z = pos[2];
-            v->nx = norm[0]; v->ny = norm[1]; v->nz = norm[2]; v->n_pad = 0;
-            v->u = uv[0]; v->v = uv[1];
-            v->r = col[0]; v->g = col[1]; v->b = col[2]; v->a = col[3];
-            v->emission = em;
-            v->matId = mid;
-            v->pad[0] = 0; v->pad[1] = 0; v->pad[2] = 0;
-        }
-        return;
-    }
+    size_t posStride = acc->pos->stride ? acc->pos->stride : sizeof(float) * 3;
+    size_t normStride = acc->norm->stride ? acc->norm->stride : 3;
+    size_t uvStride = acc->uv->stride ? acc->uv->stride : sizeof(uint16_t) * 2;
+    size_t colStride = acc->col->stride ? acc->col->stride : 4;
+    size_t emStride = acc->em->stride ? acc->em->stride : sizeof(float);
+    size_t matStride = acc->mat->stride ? acc->mat->stride : 1;
 
     for (size_t vIdx = 0; vIdx < count; ++vIdx) {
         if ((vIdx & 0x7FFFF) == 0) {
             SDL_PumpEvents();
         }
-        float pos[3] = {0.0f, 0.0f, 0.0f};
-        cgltf_accessor_read_float(acc->pos, vIdx, pos, 3);
-        float norm[3] = {0.0f, 1.0f, 0.0f};
-        if (acc->norm) cgltf_accessor_read_float(acc->norm, vIdx, norm, 3);
-        float uv[2] = {0.0f, 0.0f};
-        if (acc->uv) cgltf_accessor_read_float(acc->uv, vIdx, uv, 2);
-        float col[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-        if (acc->col) {
-            if (acc->col->type == cgltf_type_vec3) {
-                cgltf_accessor_read_float(acc->col, vIdx, col, 3);
-            } else {
-                cgltf_accessor_read_float(acc->col, vIdx, col, 4);
-            }
+        float pos[3];
+        int8_t norm[3];
+        uint16_t uv[2];
+        uint8_t col[4];
+        float em;
+        memcpy(pos, posBase + vIdx * posStride, sizeof(pos));
+        memcpy(norm, normBase + vIdx * normStride, sizeof(norm));
+        memcpy(uv, uvBase + vIdx * uvStride, sizeof(uv));
+        memcpy(col, colBase + vIdx * colStride, sizeof(col));
+        memcpy(&em, emBase + vIdx * emStride, sizeof(em));
+        uint8_t mid = matBase[vIdx * matStride];
+        if (mid >= MAT_ID_COUNT) mid = MAT_SOLID;
+
+        Vertex* v = &outVerts[(*vertWriteIdx)++];
+        v->x = pos[0]; v->y = pos[1]; v->z = pos[2];
+        v->nx = norm[0]; v->ny = norm[1]; v->nz = norm[2]; v->n_pad = 0;
+        v->u = uv[0]; v->v = uv[1];
+        v->r = col[0]; v->g = col[1]; v->b = col[2]; v->a = col[3];
+        v->emission = em;
+        v->matId = mid;
+        v->pad[0] = 0; v->pad[1] = 0; v->pad[2] = 0;
+    }
+}
+
+/* Escribe vértices en VRAM mapeada usando fast-path cuantizado o lectura genérica. */
+static void gltf_write_prim_vertices_direct(const GltfPrimAccessors* acc, Vertex* outVerts, size_t* vertWriteIdx) {
+    size_t count = acc->pos->count;
+    if (gltf_can_read_quantized_fast(acc, count)) {
+        gltf_write_prim_vertices_quantized_fast(acc, outVerts, vertWriteIdx);
+        return;
+    }
+    for (size_t vIdx = 0; vIdx < count; ++vIdx) {
+        if ((vIdx & 0x7FFFF) == 0) {
+            SDL_PumpEvents();
         }
-        float emission = acc->matEmission;
-        if (acc->em) {
-            float em[1] = {0.0f};
-            cgltf_accessor_read_float(acc->em, vIdx, em, 1);
-            emission = em[0];
-        }
-        uint8_t matId = acc->uv ? MAT_ATLAS : MAT_SOLID;
-        if (acc->mat) {
-            cgltf_uint mid = 0;
-            if (cgltf_accessor_read_uint(acc->mat, vIdx, &mid, 1)) {
-                matId = (mid < MAT_ID_COUNT) ? (uint8_t)mid : MAT_SOLID;
-            }
-        }
-        outVerts[(*vertWriteIdx)++] = vertex_make(
-            pos[0], pos[1], pos[2],
-            norm[0], norm[1], norm[2],
-            uv[0], uv[1],
-            col[0], col[1], col[2], col[3],
-            emission, matId);
+        outVerts[(*vertWriteIdx)++] = gltf_read_vertex_accessor(acc, vIdx);
     }
 }
 
