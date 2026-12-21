@@ -961,6 +961,25 @@ class TestLowRamStreamingPipeline(unittest.TestCase):
                     self.assertIn("-1", called_cmd)
                     self.assertIn("-5", called_cmd)
 
+    def test_download_satellite_zoom_parent_fallback(self):
+        import tempfile
+        from PIL import Image
+        import download_satellite
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            parent_path = os.path.join(tmpdir, "tile_16_10_20.png")
+            # Cuatro cuadrantes distintos en el padre para comprobar el recorte exacto
+            pimg = Image.new("RGB", (256, 256), (10, 20, 30))
+            pimg.paste(Image.new("RGB", (128, 128), (200, 100, 50)), (128, 128))
+            pimg.save(parent_path)
+
+            img, used_z = download_satellite._load_tile_with_fallback(tmpdir, 17, 21, 41)
+            self.assertEqual(used_z, 16)
+            self.assertIsNotNone(img)
+            self.assertEqual(img.size, (256, 256))
+            r, g, b, a = img.getpixel((128, 128))
+            self.assertEqual((r, g, b, a), (200, 100, 50, 255))
+
 
 if __name__ == "__main__":
     unittest.main()

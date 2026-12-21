@@ -38,6 +38,33 @@ def latlon_to_global_pixels(lat_deg, lon_deg, z):
     y = (1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n * 256.0
     return x, y
 
+def _load_tile_with_fallback(tile_cache_dir, zoom, tx, ty, min_zoom=14):
+    """Carga una tesela 256x256 o recorta y reescala su tesela padre (zoom menor) para evitar cuadros negros."""
+    cpath = os.path.join(tile_cache_dir, f"tile_{zoom}_{tx}_{ty}.png")
+    if os.path.exists(cpath) and os.path.getsize(cpath) > 500:
+        try:
+            return Image.open(cpath).convert("RGBA"), zoom
+        except Exception:
+            pass
+    for pz in range(zoom - 1, min_zoom - 1, -1):
+        shift = zoom - pz
+        ptx, pty = tx >> shift, ty >> shift
+        ppath = os.path.join(tile_cache_dir, f"tile_{pz}_{ptx}_{pty}.png")
+        if os.path.exists(ppath) and os.path.getsize(ppath) > 500:
+            try:
+                pimg = Image.open(ppath).convert("RGBA")
+                span = 1 << shift
+                sub = 256.0 / span
+                sx = (tx - (ptx << shift)) * sub
+                sy = (ty - (pty << shift)) * sub
+                crop = pimg.crop((int(round(sx)), int(round(sy)),
+                                  int(round(sx + sub)), int(round(sy + sub))))
+                return crop.resize((256, 256), Image.Resampling.LANCZOS), pz
+            except Exception:
+                continue
+    return None, None
+
+
 def download_tile(base_url, headers, tile_cache_dir, zoom, tx, ty):
     cache_path = os.path.join(tile_cache_dir, f"tile_{zoom}_{tx}_{ty}.png")
     if os.path.exists(cache_path) and os.path.getsize(cache_path) > 500:
@@ -129,6 +156,7 @@ def download_satellite_texture(min_lon=-102.3700, min_lat=21.8000, max_lon=-102.
     print(f"[Satélite] Ensamblando lienzo de alta definición ({raw_w} x {raw_h} px)...")
     canvas = Image.new("RGBA", (raw_w, raw_h))
 
+    fallback_used = 0
     for ty_idx, ty in enumerate(range(y_min_tile, y_max_tile + 1)):
         for tx_idx, tx in enumerate(range(x_min_tile, x_max_tile + 1)):
             cpath = tile_paths.get((tx, ty))
@@ -136,8 +164,18 @@ def download_satellite_texture(min_lon=-102.3700, min_lat=21.8000, max_lon=-102.
                 try:
                     tile_img = Image.open(cpath).convert("RGBA")
                     canvas.paste(tile_img, (tx_idx * 256, ty_idx * 256))
+                    continue
                 except Exception as e:
                     print(f"Error pegando tesela ({tx}, {ty}): {e}")
+            fb_img, fb_z = _load_tile_with_fallback(tile_cache_dir, zoom, tx, ty)
+            if fb_img is not None:
+                canvas.paste(fb_img, (tx_idx * 256, ty_idx * 256))
+                fallback_used += 1
+                print(f"[Satélite] Fallback zoom {fb_z} usado para tesela faltante ({tx}, {ty})")
+            else:
+                print(f"[Satélite] Aviso: sin tesela ni padre en caché para ({tx}, {ty})")
+    if fallback_used:
+        print(f"[Satélite] {fallback_used} teselas faltantes rellenadas con zoom padre (sin cuadros negros).")
 
     # Esquina superior izquierda de la cuadrícula de teselas en píxeles globales
     origin_px_x = x_min_tile * 256.0
