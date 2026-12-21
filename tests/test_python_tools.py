@@ -22,6 +22,7 @@ import gltf_writer
 import material_ids
 import photo_plane_importer
 import procedural_props
+import sector_terrain
 import topography_math
 import street_wiring
 import estimate_cocomo_fp
@@ -528,6 +529,35 @@ class TestToolFixes(unittest.TestCase):
             for q in (q1, q2, q3):
                 dot_n = (q[0] - q0[0]) * nx + (q[1] - q0[1]) * ny + (q[2] - q0[2]) * nz
                 self.assertAlmostEqual(dot_n, 0.0, places=5)
+
+    def test_generate_terrain_mesh_upward_normals_and_ccw_winding(self):
+        # Grid 2x1: celda (0,0) sin trinchera, celda (0,1) con trinchera cercana fuera del subquad
+        elev = lambda x, z: 0.01 * x + 0.02 * z
+        mg = sector_terrain.create_mesh_grid(0.0, 0.0, 64.0, 32.0, elev, cols=2, rows=1)
+        trench_poly = [(33.0, 1.0), (35.0, 1.0), (35.0, 3.0), (33.0, 3.0)]
+        trench_spatial = {(0, 0): [(0, 33.0, 1.0, 35.0, 3.0, trench_poly)]}
+        with contextlib.redirect_stdout(io.StringIO()):
+            verts = sector_terrain.generate_terrain_mesh(
+                0.0, 0.0, 64.0, 32.0, mg, trench_spatial, elev,
+                cols=2, rows=1, uv_bounds=(0.0, 0.0, 64.0, 32.0),
+            )
+        self.assertEqual(len(verts) % 3, 0)
+        top_tris = 0
+        for i in range(0, len(verts), 3):
+            p0, n0 = verts[i][0], verts[i][1]
+            p1, p2 = verts[i + 1][0], verts[i + 2][0]
+            e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+            e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+            cx = e1[1] * e2[2] - e1[2] * e2[1]
+            cy = e1[2] * e2[0] - e1[0] * e2[2]
+            cz = e1[0] * e2[1] - e1[1] * e2[0]
+            dot = cx * n0[0] + cy * n0[1] + cz * n0[2]
+            self.assertGreater(dot, 0.0, f"Winding no coincide con normal en tri {i // 3}")
+            if abs(n0[1]) > 0.5:
+                top_tris += 1
+                self.assertGreater(n0[1], 0.9, f"Normal de terreno invertida: {n0}")
+        # Al menos 2 tris en celda normal + >1000 sub-tris en celda con trinchera
+        self.assertGreater(top_tris, 1000)
 
 
 if __name__ == "__main__":

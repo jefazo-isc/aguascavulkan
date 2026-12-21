@@ -473,15 +473,15 @@ def generate_terrain_mesh(
                                 candidates.append(item)
 
             if not candidates:
-                # Compute per-face normals from actual triangle geometry
-                n_a = _face_normal(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2])
-                n_b = _face_normal(p1[0], p1[1], p1[2], p3[0], p3[1], p3[2], p2[0], p2[1], p2[2])
+                # Compute per-face normals from CCW upward-facing triangle winding (+Y)
+                n_a = _face_normal(p0[0], p0[1], p0[2], p2[0], p2[1], p2[2], p1[0], p1[1], p1[2])
+                n_b = _face_normal(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2])
                 vertices.append(((p0[0], p0[1], p0[2]), n_a, (p0[3], p0[4]), terrain_col, 0.0, terrain_mat))
-                vertices.append(((p1[0], p1[1], p1[2]), n_a, (p1[3], p1[4]), terrain_col, 0.0, terrain_mat))
                 vertices.append(((p2[0], p2[1], p2[2]), n_a, (p2[3], p2[4]), terrain_col, 0.0, terrain_mat))
+                vertices.append(((p1[0], p1[1], p1[2]), n_a, (p1[3], p1[4]), terrain_col, 0.0, terrain_mat))
                 vertices.append(((p1[0], p1[1], p1[2]), n_b, (p1[3], p1[4]), terrain_col, 0.0, terrain_mat))
-                vertices.append(((p3[0], p3[1], p3[2]), n_b, (p3[3], p3[4]), terrain_col, 0.0, terrain_mat))
                 vertices.append(((p2[0], p2[1], p2[2]), n_b, (p2[3], p2[4]), terrain_col, 0.0, terrain_mat))
+                vertices.append(((p3[0], p3[1], p3[2]), n_b, (p3[3], p3[4]), terrain_col, 0.0, terrain_mat))
             else:
                 sub_dx = (p1[0] - p0[0]) / N_SUB
                 sub_dz = (p2[2] - p0[2]) / N_SUB
@@ -522,14 +522,14 @@ def generate_terrain_mesh(
                         su1 = (spx1 - ux0) / u_range
                         sv1 = (spz1 - uz0) / v_range
 
-                        sn_a = _face_normal(spx0, spy0, spz0, spx1, spy1, spz0, spx0, spy2, spz1)
-                        sn_b = _face_normal(spx1, spy1, spz0, spx1, spy3, spz1, spx0, spy2, spz1)
+                        sn_a = _face_normal(spx0, spy0, spz0, spx0, spy2, spz1, spx1, spy1, spz0)
+                        sn_b = _face_normal(spx1, spy1, spz0, spx0, spy2, spz1, spx1, spy3, spz1)
                         vertices.append(((spx0, spy0, spz0), sn_a, (su0, sv0), terrain_col, 0.0, terrain_mat))
-                        vertices.append(((spx1, spy1, spz0), sn_a, (su1, sv0), terrain_col, 0.0, terrain_mat))
                         vertices.append(((spx0, spy2, spz1), sn_a, (su0, sv1), terrain_col, 0.0, terrain_mat))
+                        vertices.append(((spx1, spy1, spz0), sn_a, (su1, sv0), terrain_col, 0.0, terrain_mat))
                         vertices.append(((spx1, spy1, spz0), sn_b, (su1, sv0), terrain_col, 0.0, terrain_mat))
-                        vertices.append(((spx1, spy3, spz1), sn_b, (su1, sv1), terrain_col, 0.0, terrain_mat))
                         vertices.append(((spx0, spy2, spz1), sn_b, (su0, sv1), terrain_col, 0.0, terrain_mat))
+                        vertices.append(((spx1, spy3, spz1), sn_b, (su1, sv1), terrain_col, 0.0, terrain_mat))
 
     # ── Faldón Perimetral Antifisuras (Downward Perimeter Skirt) ──
     # Extiende paredes verticales hacia abajo (Y - 15m) en los 4 bordes para
