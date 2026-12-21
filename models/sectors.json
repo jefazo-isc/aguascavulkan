@@ -1,8 +1,8 @@
 {
   "macro_size": 1024.0,
   "chunk_size": 128.0,
-  "sector_count": 108,
-  "total_verts": 36723903,
+  "sector_count": 261,
+  "total_verts": 62400320,
   "max_allowed_file_mb": 99.0,
   "sectors": [
     {
@@ -1623,6 +1623,2301 @@
         "max_x": 3081.56,
         "max_y": 42.56,
         "max_z": 2059.7
+      }
+    },
+    {
+      "mx": -11,
+      "mz": -2,
+      "file": "models/sectors/sector_-11_-2.glb",
+      "vert_count": 8109,
+      "size_mb": 0.33,
+      "aabb": {
+        "min_x": -11264.0,
+        "min_y": -0.8,
+        "min_z": -2048.0,
+        "max_x": -10237.85,
+        "max_y": 25.7,
+        "max_z": -1024.0
+      }
+    },
+    {
+      "mx": -10,
+      "mz": -1,
+      "file": "models/sectors/sector_-10_-1.glb",
+      "vert_count": 16399,
+      "size_mb": 0.58,
+      "aabb": {
+        "min_x": -10240.0,
+        "min_y": 1.12,
+        "min_z": -1029.77,
+        "max_x": -9213.84,
+        "max_y": 25.56,
+        "max_z": 0.0
+      }
+    },
+    {
+      "mx": -9,
+      "mz": -7,
+      "file": "models/sectors/sector_-9_-7.glb",
+      "vert_count": 6929,
+      "size_mb": 0.29,
+      "aabb": {
+        "min_x": -9216.0,
+        "min_y": 15.53,
+        "min_z": -7168.0,
+        "max_x": -8188.36,
+        "max_y": 49.61,
+        "max_z": -6143.23
+      }
+    },
+    {
+      "mx": -9,
+      "mz": -6,
+      "file": "models/sectors/sector_-9_-6.glb",
+      "vert_count": 10273,
+      "size_mb": 0.39,
+      "aabb": {
+        "min_x": -9216.0,
+        "min_y": 25.48,
+        "min_z": -6144.77,
+        "max_x": -8187.99,
+        "max_y": 54.51,
+        "max_z": -5120.0
+      }
+    },
+    {
+      "mx": -9,
+      "mz": -5,
+      "file": "models/sectors/sector_-9_-5.glb",
+      "vert_count": 12100,
+      "size_mb": 0.45,
+      "aabb": {
+        "min_x": -9216.0,
+        "min_y": 9.81,
+        "min_z": -5120.0,
+        "max_x": -8188.11,
+        "max_y": 50.53,
+        "max_z": -4096.0
+      }
+    },
+    {
+      "mx": -9,
+      "mz": 0,
+      "file": "models/sectors/sector_-9_0.glb",
+      "vert_count": 1800,
+      "size_mb": 0.14,
+      "aabb": {
+        "min_x": -9216.0,
+        "min_y": 5.13,
+        "min_z": 0.0,
+        "max_x": -8192.0,
+        "max_y": 27.97,
+        "max_z": 1024.0
+      }
+    },
+    {
+      "mx": -9,
+      "mz": 4,
+      "file": "models/sectors/sector_-9_4.glb",
+      "vert_count": 2684,
+      "size_mb": 0.17,
+      "aabb": {
+        "min_x": -9216.0,
+        "min_y": -38.71,
+        "min_z": 4096.0,
+        "max_x": -8189.13,
+        "max_y": 12.23,
+        "max_z": 5120.0
+      }
+    },
+    {
+      "mx": -9,
+      "mz": 6,
+      "file": "models/sectors/sector_-9_6.glb",
+      "vert_count": 3022,
+      "size_mb": 0.18,
+      "aabb": {
+        "min_x": -9216.0,
+        "min_y": -53.67,
+        "min_z": 6144.0,
+        "max_x": -8190.1,
+        "max_y": -19.64,
+        "max_z": 7168.0
+      }
+    },
+    {
+      "mx": -8,
+      "mz": -8,
+      "file": "models/sectors/sector_-8_-8.glb",
+      "vert_count": 7428,
+      "size_mb": 0.31,
+      "aabb": {
+        "min_x": -8192.0,
+        "min_y": 18.1,
+        "min_z": -8192.0,
+        "max_x": -7164.54,
+        "max_y": 49.92,
+        "max_z": -7164.85
+      }
+    },
+    {
+      "mx": -8,
+      "mz": -6,
+      "file": "models/sectors/sector_-8_-6.glb",
+      "vert_count": 12248,
+      "size_mb": 0.45,
+      "aabb": {
+        "min_x": -8196.04,
+        "min_y": 22.01,
+        "min_z": -6144.0,
+        "max_x": -7168.0,
+        "max_y": 55.8,
+        "max_z": -5119.01
+      }
+    },
+    {
+      "mx": -8,
+      "mz": 3,
+      "file": "models/sectors/sector_-8_3.glb",
+      "vert_count": 11840,
+      "size_mb": 0.44,
+      "aabb": {
+        "min_x": -8192.0,
+        "min_y": -18.48,
+        "min_z": 3066.89,
+        "max_x": -7168.0,
+        "max_y": 9.6,
+        "max_z": 4096.0
+      }
+    },
+    {
+      "mx": -8,
+      "mz": 5,
+      "file": "models/sectors/sector_-8_5.glb",
+      "vert_count": 13732,
+      "size_mb": 0.49,
+      "aabb": {
+        "min_x": -8192.0,
+        "min_y": -52.18,
+        "min_z": 5097.22,
+        "max_x": -7163.78,
+        "max_y": -12.48,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": -8,
+      "mz": 6,
+      "file": "models/sectors/sector_-8_6.glb",
+      "vert_count": 11496,
+      "size_mb": 0.42,
+      "aabb": {
+        "min_x": -8193.9,
+        "min_y": -53.67,
+        "min_z": 6144.0,
+        "max_x": -7166.11,
+        "max_y": -14.56,
+        "max_z": 7168.0
+      }
+    },
+    {
+      "mx": -8,
+      "mz": 7,
+      "file": "models/sectors/sector_-8_7.glb",
+      "vert_count": 3334,
+      "size_mb": 0.18,
+      "aabb": {
+        "min_x": -8192.0,
+        "min_y": -47.47,
+        "min_z": 7168.0,
+        "max_x": -7168.0,
+        "max_y": -1.29,
+        "max_z": 8192.0
+      }
+    },
+    {
+      "mx": -8,
+      "mz": 8,
+      "file": "models/sectors/sector_-8_8.glb",
+      "vert_count": 2260,
+      "size_mb": 0.15,
+      "aabb": {
+        "min_x": -8192.0,
+        "min_y": -53.02,
+        "min_z": 8192.0,
+        "max_x": -7168.0,
+        "max_y": -9.09,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": -4,
+      "file": "models/sectors/sector_-7_-4.glb",
+      "vert_count": 78748,
+      "size_mb": 2.42,
+      "aabb": {
+        "min_x": -7173.45,
+        "min_y": -2.79,
+        "min_z": -4099.73,
+        "max_x": -6136.17,
+        "max_y": 47.03,
+        "max_z": -3068.59
+      }
+    },
+    {
+      "mx": -7,
+      "mz": -3,
+      "file": "models/sectors/sector_-7_-3.glb",
+      "vert_count": 67285,
+      "size_mb": 2.08,
+      "aabb": {
+        "min_x": -7169.72,
+        "min_y": -11.51,
+        "min_z": -3075.78,
+        "max_x": -6094.63,
+        "max_y": 41.06,
+        "max_z": -2048.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": -2,
+      "file": "models/sectors/sector_-7_-2.glb",
+      "vert_count": 7535,
+      "size_mb": 0.31,
+      "aabb": {
+        "min_x": -7176.88,
+        "min_y": -18.78,
+        "min_z": -2048.0,
+        "max_x": -6144.0,
+        "max_y": 16.34,
+        "max_z": -1024.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 0,
+      "file": "models/sectors/sector_-7_0.glb",
+      "vert_count": 22250,
+      "size_mb": 0.74,
+      "aabb": {
+        "min_x": -7172.79,
+        "min_y": -28.73,
+        "min_z": -5.98,
+        "max_x": -6132.56,
+        "max_y": 24.85,
+        "max_z": 1029.08
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 1,
+      "file": "models/sectors/sector_-7_1.glb",
+      "vert_count": 11631,
+      "size_mb": 0.43,
+      "aabb": {
+        "min_x": -7168.0,
+        "min_y": -10.23,
+        "min_z": 1017.35,
+        "max_x": -6138.58,
+        "max_y": 24.64,
+        "max_z": 2048.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 3,
+      "file": "models/sectors/sector_-7_3.glb",
+      "vert_count": 93446,
+      "size_mb": 2.86,
+      "aabb": {
+        "min_x": -7168.0,
+        "min_y": -23.13,
+        "min_z": 3064.78,
+        "max_x": -6132.36,
+        "max_y": 2.84,
+        "max_z": 4101.37
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 4,
+      "file": "models/sectors/sector_-7_4.glb",
+      "vert_count": 18988,
+      "size_mb": 0.65,
+      "aabb": {
+        "min_x": -7169.6,
+        "min_y": -37.87,
+        "min_z": 4090.14,
+        "max_x": -6133.94,
+        "max_y": -0.26,
+        "max_z": 5121.05
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 5,
+      "file": "models/sectors/sector_-7_5.glb",
+      "vert_count": 10066,
+      "size_mb": 0.38,
+      "aabb": {
+        "min_x": -7177.67,
+        "min_y": -44.35,
+        "min_z": 5109.17,
+        "max_x": -6144.0,
+        "max_y": -4.1,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 6,
+      "file": "models/sectors/sector_-7_6.glb",
+      "vert_count": 14053,
+      "size_mb": 0.5,
+      "aabb": {
+        "min_x": -7169.89,
+        "min_y": -54.53,
+        "min_z": 6144.0,
+        "max_x": -6139.65,
+        "max_y": -15.46,
+        "max_z": 7168.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 7,
+      "file": "models/sectors/sector_-7_7.glb",
+      "vert_count": 4136,
+      "size_mb": 0.21,
+      "aabb": {
+        "min_x": -7168.0,
+        "min_y": -53.29,
+        "min_z": 7168.0,
+        "max_x": -6144.0,
+        "max_y": 5.79,
+        "max_z": 8192.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 8,
+      "file": "models/sectors/sector_-7_8.glb",
+      "vert_count": 6286,
+      "size_mb": 0.27,
+      "aabb": {
+        "min_x": -7168.0,
+        "min_y": -37.72,
+        "min_z": 8192.0,
+        "max_x": -6144.0,
+        "max_y": 8.07,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": -7,
+      "mz": 10,
+      "file": "models/sectors/sector_-7_10.glb",
+      "vert_count": 6305,
+      "size_mb": 0.27,
+      "aabb": {
+        "min_x": -7168.0,
+        "min_y": -44.07,
+        "min_z": 10240.0,
+        "max_x": -6139.84,
+        "max_y": -9.09,
+        "max_z": 11265.68
+      }
+    },
+    {
+      "mx": -6,
+      "mz": -6,
+      "file": "models/sectors/sector_-6_-6.glb",
+      "vert_count": 30193,
+      "size_mb": 0.98,
+      "aabb": {
+        "min_x": -6148.95,
+        "min_y": -2.53,
+        "min_z": -6149.98,
+        "max_x": -5106.28,
+        "max_y": 40.2,
+        "max_z": -5117.27
+      }
+    },
+    {
+      "mx": -6,
+      "mz": -5,
+      "file": "models/sectors/sector_-6_-5.glb",
+      "vert_count": 28449,
+      "size_mb": 0.93,
+      "aabb": {
+        "min_x": -6161.76,
+        "min_y": -1.9,
+        "min_z": -5123.73,
+        "max_x": -5108.88,
+        "max_y": 38.88,
+        "max_z": -4096.0
+      }
+    },
+    {
+      "mx": -6,
+      "mz": -3,
+      "file": "models/sectors/sector_-6_-3.glb",
+      "vert_count": 112276,
+      "size_mb": 3.42,
+      "aabb": {
+        "min_x": -6207.96,
+        "min_y": -0.22,
+        "min_z": -3072.0,
+        "max_x": -5100.82,
+        "max_y": 41.12,
+        "max_z": -2048.0
+      }
+    },
+    {
+      "mx": -6,
+      "mz": -2,
+      "file": "models/sectors/sector_-6_-2.glb",
+      "vert_count": 42162,
+      "size_mb": 1.34,
+      "aabb": {
+        "min_x": -6144.0,
+        "min_y": -23.49,
+        "min_z": -2048.0,
+        "max_x": -5117.89,
+        "max_y": 29.85,
+        "max_z": -1024.0
+      }
+    },
+    {
+      "mx": -6,
+      "mz": 0,
+      "file": "models/sectors/sector_-6_0.glb",
+      "vert_count": 96885,
+      "size_mb": 2.96,
+      "aabb": {
+        "min_x": -6155.82,
+        "min_y": -28.73,
+        "min_z": -2.03,
+        "max_x": -5117.89,
+        "max_y": 10.66,
+        "max_z": 1030.18
+      }
+    },
+    {
+      "mx": -6,
+      "mz": 5,
+      "file": "models/sectors/sector_-6_5.glb",
+      "vert_count": 2925,
+      "size_mb": 0.17,
+      "aabb": {
+        "min_x": -6144.0,
+        "min_y": -50.13,
+        "min_z": 5120.0,
+        "max_x": -5120.0,
+        "max_y": -17.88,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": -6,
+      "mz": 6,
+      "file": "models/sectors/sector_-6_6.glb",
+      "vert_count": 8405,
+      "size_mb": 0.33,
+      "aabb": {
+        "min_x": -6148.35,
+        "min_y": -54.23,
+        "min_z": 6144.0,
+        "max_x": -5116.91,
+        "max_y": -7.77,
+        "max_z": 7178.89
+      }
+    },
+    {
+      "mx": -6,
+      "mz": 7,
+      "file": "models/sectors/sector_-6_7.glb",
+      "vert_count": 21935,
+      "size_mb": 0.73,
+      "aabb": {
+        "min_x": -6144.0,
+        "min_y": -52.35,
+        "min_z": 7158.03,
+        "max_x": -5119.69,
+        "max_y": 8.82,
+        "max_z": 8195.97
+      }
+    },
+    {
+      "mx": -6,
+      "mz": 8,
+      "file": "models/sectors/sector_-6_8.glb",
+      "vert_count": 19027,
+      "size_mb": 0.65,
+      "aabb": {
+        "min_x": -6144.0,
+        "min_y": -39.98,
+        "min_z": 8188.03,
+        "max_x": -5115.52,
+        "max_y": 10.42,
+        "max_z": 9217.63
+      }
+    },
+    {
+      "mx": -6,
+      "mz": 9,
+      "file": "models/sectors/sector_-6_9.glb",
+      "vert_count": 14929,
+      "size_mb": 0.53,
+      "aabb": {
+        "min_x": -6144.0,
+        "min_y": -39.98,
+        "min_z": 9214.37,
+        "max_x": -5120.0,
+        "max_y": 8.64,
+        "max_z": 10242.49
+      }
+    },
+    {
+      "mx": -6,
+      "mz": 10,
+      "file": "models/sectors/sector_-6_10.glb",
+      "vert_count": 11553,
+      "size_mb": 0.43,
+      "aabb": {
+        "min_x": -6148.16,
+        "min_y": -39.98,
+        "min_z": 10237.51,
+        "max_x": -5120.0,
+        "max_y": -0.49,
+        "max_z": 11264.0
+      }
+    },
+    {
+      "mx": -5,
+      "mz": -8,
+      "file": "models/sectors/sector_-5_-8.glb",
+      "vert_count": 221275,
+      "size_mb": 6.65,
+      "aabb": {
+        "min_x": -5123.66,
+        "min_y": -28.2,
+        "min_z": -8192.0,
+        "max_x": -4096.0,
+        "max_y": 26.3,
+        "max_z": -7162.21
+      }
+    },
+    {
+      "mx": -5,
+      "mz": -7,
+      "file": "models/sectors/sector_-5_-7.glb",
+      "vert_count": 146921,
+      "size_mb": 4.45,
+      "aabb": {
+        "min_x": -5125.15,
+        "min_y": -15.7,
+        "min_z": -7172.69,
+        "max_x": -4095.26,
+        "max_y": 30.19,
+        "max_z": -6143.17
+      }
+    },
+    {
+      "mx": -5,
+      "mz": -6,
+      "file": "models/sectors/sector_-5_-6.glb",
+      "vert_count": 250138,
+      "size_mb": 7.5,
+      "aabb": {
+        "min_x": -5131.7,
+        "min_y": -27.8,
+        "min_z": -6144.87,
+        "max_x": -4092.53,
+        "max_y": 22.61,
+        "max_z": -5106.18
+      }
+    },
+    {
+      "mx": -5,
+      "mz": -5,
+      "file": "models/sectors/sector_-5_-5.glb",
+      "vert_count": 241762,
+      "size_mb": 7.25,
+      "aabb": {
+        "min_x": -5127.55,
+        "min_y": -22.02,
+        "min_z": -5128.57,
+        "max_x": -4088.93,
+        "max_y": 21.81,
+        "max_z": -4091.06
+      }
+    },
+    {
+      "mx": -5,
+      "mz": -4,
+      "file": "models/sectors/sector_-5_-4.glb",
+      "vert_count": 138182,
+      "size_mb": 4.18,
+      "aabb": {
+        "min_x": -5134.0,
+        "min_y": -29.9,
+        "min_z": -4100.94,
+        "max_x": -4077.6,
+        "max_y": 22.95,
+        "max_z": -3053.61
+      }
+    },
+    {
+      "mx": -5,
+      "mz": -2,
+      "file": "models/sectors/sector_-5_-2.glb",
+      "vert_count": 163100,
+      "size_mb": 4.93,
+      "aabb": {
+        "min_x": -5122.34,
+        "min_y": -20.69,
+        "min_z": -2052.42,
+        "max_x": -4091.81,
+        "max_y": 24.31,
+        "max_z": -1009.45
+      }
+    },
+    {
+      "mx": -5,
+      "mz": -1,
+      "file": "models/sectors/sector_-5_-1.glb",
+      "vert_count": 283911,
+      "size_mb": 8.5,
+      "aabb": {
+        "min_x": -5122.19,
+        "min_y": -23.76,
+        "min_z": -1035.87,
+        "max_x": -4078.43,
+        "max_y": 11.47,
+        "max_z": 8.03
+      }
+    },
+    {
+      "mx": -5,
+      "mz": 0,
+      "file": "models/sectors/sector_-5_0.glb",
+      "vert_count": 179402,
+      "size_mb": 5.41,
+      "aabb": {
+        "min_x": -5124.12,
+        "min_y": -36.43,
+        "min_z": -11.72,
+        "max_x": -4044.73,
+        "max_y": 1.99,
+        "max_z": 1035.57
+      }
+    },
+    {
+      "mx": -5,
+      "mz": 2,
+      "file": "models/sectors/sector_-5_2.glb",
+      "vert_count": 412099,
+      "size_mb": 12.31,
+      "aabb": {
+        "min_x": -5126.35,
+        "min_y": -22.64,
+        "min_z": 2037.31,
+        "max_x": -4087.09,
+        "max_y": 19.44,
+        "max_z": 3089.82
+      }
+    },
+    {
+      "mx": -5,
+      "mz": 4,
+      "file": "models/sectors/sector_-5_4.glb",
+      "vert_count": 13717,
+      "size_mb": 0.49,
+      "aabb": {
+        "min_x": -5120.0,
+        "min_y": -50.3,
+        "min_z": 4093.68,
+        "max_x": -4096.0,
+        "max_y": -5.0,
+        "max_z": 5134.71
+      }
+    },
+    {
+      "mx": -5,
+      "mz": 5,
+      "file": "models/sectors/sector_-5_5.glb",
+      "vert_count": 12499,
+      "size_mb": 0.45,
+      "aabb": {
+        "min_x": -5120.0,
+        "min_y": -55.18,
+        "min_z": 5104.9,
+        "max_x": -4095.22,
+        "max_y": -14.17,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": -5,
+      "mz": 6,
+      "file": "models/sectors/sector_-5_6.glb",
+      "vert_count": 17840,
+      "size_mb": 0.61,
+      "aabb": {
+        "min_x": -5122.71,
+        "min_y": -50.87,
+        "min_z": 6144.0,
+        "max_x": -4076.27,
+        "max_y": 5.13,
+        "max_z": 7170.56
+      }
+    },
+    {
+      "mx": -5,
+      "mz": 7,
+      "file": "models/sectors/sector_-5_7.glb",
+      "vert_count": 53860,
+      "size_mb": 1.67,
+      "aabb": {
+        "min_x": -5120.0,
+        "min_y": -41.77,
+        "min_z": 7165.44,
+        "max_x": -4080.47,
+        "max_y": 14.42,
+        "max_z": 8195.84
+      }
+    },
+    {
+      "mx": -5,
+      "mz": 9,
+      "file": "models/sectors/sector_-5_9.glb",
+      "vert_count": 2904,
+      "size_mb": 0.17,
+      "aabb": {
+        "min_x": -5120.0,
+        "min_y": -38.25,
+        "min_z": 9211.77,
+        "max_x": -4091.78,
+        "max_y": -8.89,
+        "max_z": 10240.0
+      }
+    },
+    {
+      "mx": -4,
+      "mz": -8,
+      "file": "models/sectors/sector_-4_-8.glb",
+      "vert_count": 220860,
+      "size_mb": 6.64,
+      "aabb": {
+        "min_x": -4096.0,
+        "min_y": -30.72,
+        "min_z": -8192.0,
+        "max_x": -3058.63,
+        "max_y": 2.84,
+        "max_z": -7152.72
+      }
+    },
+    {
+      "mx": -4,
+      "mz": -7,
+      "file": "models/sectors/sector_-4_-7.glb",
+      "vert_count": 184125,
+      "size_mb": 5.55,
+      "aabb": {
+        "min_x": -4096.74,
+        "min_y": -30.06,
+        "min_z": -7176.22,
+        "max_x": -3065.35,
+        "max_y": 5.0,
+        "max_z": -6140.17
+      }
+    },
+    {
+      "mx": -4,
+      "mz": -6,
+      "file": "models/sectors/sector_-4_-6.glb",
+      "vert_count": 169052,
+      "size_mb": 5.1,
+      "aabb": {
+        "min_x": -4099.72,
+        "min_y": -35.83,
+        "min_z": -6147.75,
+        "max_x": -3064.9,
+        "max_y": -1.64,
+        "max_z": -5108.91
+      }
+    },
+    {
+      "mx": -4,
+      "mz": -3,
+      "file": "models/sectors/sector_-4_-3.glb",
+      "vert_count": 232641,
+      "size_mb": 6.98,
+      "aabb": {
+        "min_x": -4107.76,
+        "min_y": -36.12,
+        "min_z": -3085.37,
+        "max_x": -3064.23,
+        "max_y": 5.94,
+        "max_z": -2037.86
+      }
+    },
+    {
+      "mx": -4,
+      "mz": -1,
+      "file": "models/sectors/sector_-4_-1.glb",
+      "vert_count": 308981,
+      "size_mb": 9.25,
+      "aabb": {
+        "min_x": -4100.12,
+        "min_y": -40.53,
+        "min_z": -1025.48,
+        "max_x": -3061.74,
+        "max_y": -1.45,
+        "max_z": 13.22
+      }
+    },
+    {
+      "mx": -4,
+      "mz": 1,
+      "file": "models/sectors/sector_-4_1.glb",
+      "vert_count": 200918,
+      "size_mb": 6.04,
+      "aabb": {
+        "min_x": -4102.02,
+        "min_y": -44.03,
+        "min_z": 991.86,
+        "max_x": -3062.17,
+        "max_y": 27.51,
+        "max_z": 2054.23
+      }
+    },
+    {
+      "mx": -4,
+      "mz": 2,
+      "file": "models/sectors/sector_-4_2.glb",
+      "vert_count": 329730,
+      "size_mb": 9.86,
+      "aabb": {
+        "min_x": -4100.41,
+        "min_y": -42.21,
+        "min_z": 2044.02,
+        "max_x": -3060.56,
+        "max_y": 27.62,
+        "max_z": 3078.72
+      }
+    },
+    {
+      "mx": -4,
+      "mz": 6,
+      "file": "models/sectors/sector_-4_6.glb",
+      "vert_count": 21127,
+      "size_mb": 0.7,
+      "aabb": {
+        "min_x": -4105.41,
+        "min_y": -34.55,
+        "min_z": 6140.16,
+        "max_x": -3066.69,
+        "max_y": 12.46,
+        "max_z": 7171.84
+      }
+    },
+    {
+      "mx": -4,
+      "mz": 7,
+      "file": "models/sectors/sector_-4_7.glb",
+      "vert_count": 9284,
+      "size_mb": 0.36,
+      "aabb": {
+        "min_x": -4111.53,
+        "min_y": -32.61,
+        "min_z": 7164.16,
+        "max_x": -3059.78,
+        "max_y": 20.1,
+        "max_z": 8239.24
+      }
+    },
+    {
+      "mx": -4,
+      "mz": 8,
+      "file": "models/sectors/sector_-4_8.glb",
+      "vert_count": 3450,
+      "size_mb": 0.19,
+      "aabb": {
+        "min_x": -4096.0,
+        "min_y": -38.25,
+        "min_z": 8192.0,
+        "max_x": -3072.0,
+        "max_y": 2.18,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": -4,
+      "mz": 9,
+      "file": "models/sectors/sector_-4_9.glb",
+      "vert_count": 12440,
+      "size_mb": 0.45,
+      "aabb": {
+        "min_x": -4100.22,
+        "min_y": -42.78,
+        "min_z": 9216.0,
+        "max_x": -3072.0,
+        "max_y": 4.1,
+        "max_z": 10244.25
+      }
+    },
+    {
+      "mx": -4,
+      "mz": 10,
+      "file": "models/sectors/sector_-4_10.glb",
+      "vert_count": 2926,
+      "size_mb": 0.17,
+      "aabb": {
+        "min_x": -4096.0,
+        "min_y": -42.78,
+        "min_z": 10235.75,
+        "max_x": -3067.77,
+        "max_y": 4.68,
+        "max_z": 11264.0
+      }
+    },
+    {
+      "mx": -3,
+      "mz": -7,
+      "file": "models/sectors/sector_-3_-7.glb",
+      "vert_count": 322910,
+      "size_mb": 9.67,
+      "aabb": {
+        "min_x": -3080.2,
+        "min_y": -34.47,
+        "min_z": -7177.94,
+        "max_x": -2041.54,
+        "max_y": 7.99,
+        "max_z": -6131.25
+      }
+    },
+    {
+      "mx": -3,
+      "mz": -6,
+      "file": "models/sectors/sector_-3_-6.glb",
+      "vert_count": 405307,
+      "size_mb": 12.11,
+      "aabb": {
+        "min_x": -3080.84,
+        "min_y": -31.04,
+        "min_z": -6153.87,
+        "max_x": -2041.47,
+        "max_y": 67.07,
+        "max_z": -5108.42
+      }
+    },
+    {
+      "mx": -3,
+      "mz": 3,
+      "file": "models/sectors/sector_-3_3.glb",
+      "vert_count": 316334,
+      "size_mb": 9.47,
+      "aabb": {
+        "min_x": -3077.16,
+        "min_y": -47.04,
+        "min_z": 3059.61,
+        "max_x": -2036.73,
+        "max_y": -5.9,
+        "max_z": 4125.71
+      }
+    },
+    {
+      "mx": -3,
+      "mz": 5,
+      "file": "models/sectors/sector_-3_5.glb",
+      "vert_count": 260528,
+      "size_mb": 7.82,
+      "aabb": {
+        "min_x": -3109.88,
+        "min_y": -34.01,
+        "min_z": 5110.81,
+        "max_x": -1977.5,
+        "max_y": 9.16,
+        "max_z": 6162.74
+      }
+    },
+    {
+      "mx": -3,
+      "mz": 7,
+      "file": "models/sectors/sector_-3_7.glb",
+      "vert_count": 21369,
+      "size_mb": 0.72,
+      "aabb": {
+        "min_x": -3089.78,
+        "min_y": -18.3,
+        "min_z": 7162.34,
+        "max_x": -2048.0,
+        "max_y": 25.31,
+        "max_z": 8195.71
+      }
+    },
+    {
+      "mx": -3,
+      "mz": 8,
+      "file": "models/sectors/sector_-3_8.glb",
+      "vert_count": 4284,
+      "size_mb": 0.21,
+      "aabb": {
+        "min_x": -3072.0,
+        "min_y": -22.74,
+        "min_z": 8188.43,
+        "max_x": -2045.69,
+        "max_y": 8.67,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": -3,
+      "mz": 10,
+      "file": "models/sectors/sector_-3_10.glb",
+      "vert_count": 4187,
+      "size_mb": 0.21,
+      "aabb": {
+        "min_x": -3076.23,
+        "min_y": -36.09,
+        "min_z": 10240.0,
+        "max_x": -2048.0,
+        "max_y": 3.74,
+        "max_z": 11264.0
+      }
+    },
+    {
+      "mx": -2,
+      "mz": -7,
+      "file": "models/sectors/sector_-2_-7.glb",
+      "vert_count": 281348,
+      "size_mb": 8.44,
+      "aabb": {
+        "min_x": -2058.23,
+        "min_y": -21.2,
+        "min_z": -7171.81,
+        "max_x": -984.67,
+        "max_y": 15.96,
+        "max_z": -6134.32
+      }
+    },
+    {
+      "mx": -2,
+      "mz": 5,
+      "file": "models/sectors/sector_-2_5.glb",
+      "vert_count": 147921,
+      "size_mb": 4.47,
+      "aabb": {
+        "min_x": -2093.5,
+        "min_y": -29.32,
+        "min_z": 5100.67,
+        "max_x": -1024.0,
+        "max_y": 14.17,
+        "max_z": 6151.28
+      }
+    },
+    {
+      "mx": -2,
+      "mz": 6,
+      "file": "models/sectors/sector_-2_6.glb",
+      "vert_count": 9643,
+      "size_mb": 0.37,
+      "aabb": {
+        "min_x": -2048.0,
+        "min_y": -15.72,
+        "min_z": 6137.25,
+        "max_x": -1024.0,
+        "max_y": 20.46,
+        "max_z": 7168.0
+      }
+    },
+    {
+      "mx": -2,
+      "mz": 7,
+      "file": "models/sectors/sector_-2_7.glb",
+      "vert_count": 4240,
+      "size_mb": 0.21,
+      "aabb": {
+        "min_x": -2048.0,
+        "min_y": -19.6,
+        "min_z": 7168.0,
+        "max_x": -1024.0,
+        "max_y": 22.86,
+        "max_z": 8192.0
+      }
+    },
+    {
+      "mx": -2,
+      "mz": 8,
+      "file": "models/sectors/sector_-2_8.glb",
+      "vert_count": 4331,
+      "size_mb": 0.21,
+      "aabb": {
+        "min_x": -2049.75,
+        "min_y": -31.6,
+        "min_z": 8192.0,
+        "max_x": -1024.0,
+        "max_y": 10.75,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": -1,
+      "mz": -7,
+      "file": "models/sectors/sector_-1_-7.glb",
+      "vert_count": 440141,
+      "size_mb": 13.15,
+      "aabb": {
+        "min_x": -1046.44,
+        "min_y": -9.59,
+        "min_z": -7178.94,
+        "max_x": 17.11,
+        "max_y": 28.43,
+        "max_z": -6130.89
+      }
+    },
+    {
+      "mx": -1,
+      "mz": -6,
+      "file": "models/sectors/sector_-1_-6.glb",
+      "vert_count": 511140,
+      "size_mb": 15.24,
+      "aabb": {
+        "min_x": -1037.65,
+        "min_y": -8.4,
+        "min_z": -6157.17,
+        "max_x": 11.84,
+        "max_y": 27.47,
+        "max_z": -5109.5
+      }
+    },
+    {
+      "mx": -1,
+      "mz": -5,
+      "file": "models/sectors/sector_-1_-5.glb",
+      "vert_count": 601851,
+      "size_mb": 17.96,
+      "aabb": {
+        "min_x": -1034.71,
+        "min_y": -9.1,
+        "min_z": -5134.46,
+        "max_x": 34.04,
+        "max_y": 31.01,
+        "max_z": -4084.02
+      }
+    },
+    {
+      "mx": -1,
+      "mz": 4,
+      "file": "models/sectors/sector_-1_4.glb",
+      "vert_count": 305680,
+      "size_mb": 9.15,
+      "aabb": {
+        "min_x": -1027.22,
+        "min_y": -26.47,
+        "min_z": 4077.06,
+        "max_x": 13.64,
+        "max_y": 8.2,
+        "max_z": 5120.0
+      }
+    },
+    {
+      "mx": -1,
+      "mz": 5,
+      "file": "models/sectors/sector_-1_5.glb",
+      "vert_count": 198777,
+      "size_mb": 5.98,
+      "aabb": {
+        "min_x": -1024.0,
+        "min_y": -27.5,
+        "min_z": 5120.0,
+        "max_x": 18.22,
+        "max_y": 9.16,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": -1,
+      "mz": 6,
+      "file": "models/sectors/sector_-1_6.glb",
+      "vert_count": 3560,
+      "size_mb": 0.19,
+      "aabb": {
+        "min_x": -1024.0,
+        "min_y": -20.01,
+        "min_z": 6144.0,
+        "max_x": 0.0,
+        "max_y": 11.44,
+        "max_z": 7168.0
+      }
+    },
+    {
+      "mx": -1,
+      "mz": 7,
+      "file": "models/sectors/sector_-1_7.glb",
+      "vert_count": 152357,
+      "size_mb": 4.61,
+      "aabb": {
+        "min_x": -1024.0,
+        "min_y": -25.54,
+        "min_z": 7168.0,
+        "max_x": 13.5,
+        "max_y": 14.05,
+        "max_z": 8200.24
+      }
+    },
+    {
+      "mx": -1,
+      "mz": 8,
+      "file": "models/sectors/sector_-1_8.glb",
+      "vert_count": 173312,
+      "size_mb": 5.22,
+      "aabb": {
+        "min_x": -1024.0,
+        "min_y": -36.18,
+        "min_z": 8185.96,
+        "max_x": 8.75,
+        "max_y": 11.81,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": 0,
+      "mz": -9,
+      "file": "models/sectors/sector_0_-9.glb",
+      "vert_count": 11153,
+      "size_mb": 0.41,
+      "aabb": {
+        "min_x": 0.0,
+        "min_y": 2.31,
+        "min_z": -9216.0,
+        "max_x": 1024.0,
+        "max_y": 34.37,
+        "max_z": -8191.7
+      }
+    },
+    {
+      "mx": 0,
+      "mz": -6,
+      "file": "models/sectors/sector_0_-6.glb",
+      "vert_count": 263552,
+      "size_mb": 7.91,
+      "aabb": {
+        "min_x": -11.07,
+        "min_y": 0.87,
+        "min_z": -6184.12,
+        "max_x": 1115.6,
+        "max_y": 100.37,
+        "max_z": -5072.26
+      }
+    },
+    {
+      "mx": 0,
+      "mz": 5,
+      "file": "models/sectors/sector_0_5.glb",
+      "vert_count": 277532,
+      "size_mb": 8.32,
+      "aabb": {
+        "min_x": -19.6,
+        "min_y": -20.17,
+        "min_z": 5090.14,
+        "max_x": 1057.3,
+        "max_y": 21.34,
+        "max_z": 6145.24
+      }
+    },
+    {
+      "mx": 0,
+      "mz": 6,
+      "file": "models/sectors/sector_0_6.glb",
+      "vert_count": 75999,
+      "size_mb": 2.34,
+      "aabb": {
+        "min_x": 0.0,
+        "min_y": -15.13,
+        "min_z": 6142.76,
+        "max_x": 1028.49,
+        "max_y": 17.65,
+        "max_z": 7175.05
+      }
+    },
+    {
+      "mx": 0,
+      "mz": 8,
+      "file": "models/sectors/sector_0_8.glb",
+      "vert_count": 193880,
+      "size_mb": 5.83,
+      "aabb": {
+        "min_x": -5.53,
+        "min_y": -15.03,
+        "min_z": 8184.29,
+        "max_x": 1053.79,
+        "max_y": 19.46,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": 1,
+      "mz": -8,
+      "file": "models/sectors/sector_1_-8.glb",
+      "vert_count": 177108,
+      "size_mb": 5.34,
+      "aabb": {
+        "min_x": 1013.38,
+        "min_y": 15.09,
+        "min_z": -8192.0,
+        "max_x": 2051.55,
+        "max_y": 58.22,
+        "max_z": -7160.76
+      }
+    },
+    {
+      "mx": 1,
+      "mz": -5,
+      "file": "models/sectors/sector_1_-5.glb",
+      "vert_count": 416027,
+      "size_mb": 12.43,
+      "aabb": {
+        "min_x": 1012.15,
+        "min_y": 10.43,
+        "min_z": -5132.76,
+        "max_x": 2077.86,
+        "max_y": 54.2,
+        "max_z": -4093.56
+      }
+    },
+    {
+      "mx": 1,
+      "mz": -4,
+      "file": "models/sectors/sector_1_-4.glb",
+      "vert_count": 460052,
+      "size_mb": 13.73,
+      "aabb": {
+        "min_x": 1016.94,
+        "min_y": 5.47,
+        "min_z": -4099.33,
+        "max_x": 2055.97,
+        "max_y": 47.48,
+        "max_z": -3063.78
+      }
+    },
+    {
+      "mx": 1,
+      "mz": 4,
+      "file": "models/sectors/sector_1_4.glb",
+      "vert_count": 137264,
+      "size_mb": 4.17,
+      "aabb": {
+        "min_x": 965.02,
+        "min_y": -6.65,
+        "min_z": 4016.77,
+        "max_x": 2048.0,
+        "max_y": 34.47,
+        "max_z": 5172.72
+      }
+    },
+    {
+      "mx": 1,
+      "mz": 7,
+      "file": "models/sectors/sector_1_7.glb",
+      "vert_count": 71824,
+      "size_mb": 2.21,
+      "aabb": {
+        "min_x": 1005.02,
+        "min_y": -11.62,
+        "min_z": 7165.63,
+        "max_x": 2048.0,
+        "max_y": 28.78,
+        "max_z": 8195.49
+      }
+    },
+    {
+      "mx": 2,
+      "mz": -8,
+      "file": "models/sectors/sector_2_-8.glb",
+      "vert_count": 36394,
+      "size_mb": 1.16,
+      "aabb": {
+        "min_x": 2044.03,
+        "min_y": 27.73,
+        "min_z": -8194.49,
+        "max_x": 3072.0,
+        "max_y": 94.67,
+        "max_z": -7165.43
+      }
+    },
+    {
+      "mx": 2,
+      "mz": -7,
+      "file": "models/sectors/sector_2_-7.glb",
+      "vert_count": 190091,
+      "size_mb": 5.72,
+      "aabb": {
+        "min_x": 2043.5,
+        "min_y": 34.91,
+        "min_z": -7170.57,
+        "max_x": 3097.48,
+        "max_y": 108.75,
+        "max_z": -6129.21
+      }
+    },
+    {
+      "mx": 2,
+      "mz": -6,
+      "file": "models/sectors/sector_2_-6.glb",
+      "vert_count": 271807,
+      "size_mb": 8.14,
+      "aabb": {
+        "min_x": 2039.13,
+        "min_y": 31.6,
+        "min_z": -6153.7,
+        "max_x": 3083.99,
+        "max_y": 111.37,
+        "max_z": -5113.66
+      }
+    },
+    {
+      "mx": 2,
+      "mz": -5,
+      "file": "models/sectors/sector_2_-5.glb",
+      "vert_count": 282597,
+      "size_mb": 8.46,
+      "aabb": {
+        "min_x": 1990.92,
+        "min_y": 25.14,
+        "min_z": -5126.16,
+        "max_x": 3088.45,
+        "max_y": 113.42,
+        "max_z": -4090.56
+      }
+    },
+    {
+      "mx": 2,
+      "mz": -4,
+      "file": "models/sectors/sector_2_-4.glb",
+      "vert_count": 115033,
+      "size_mb": 3.49,
+      "aabb": {
+        "min_x": 2041.37,
+        "min_y": 15.69,
+        "min_z": -4104.19,
+        "max_x": 3090.65,
+        "max_y": 93.14,
+        "max_z": -3058.25
+      }
+    },
+    {
+      "mx": 2,
+      "mz": 2,
+      "file": "models/sectors/sector_2_2.glb",
+      "vert_count": 672090,
+      "size_mb": 20.03,
+      "aabb": {
+        "min_x": 2007.14,
+        "min_y": 2.39,
+        "min_z": 2032.47,
+        "max_x": 3094.79,
+        "max_y": 50.7,
+        "max_z": 3081.64
+      }
+    },
+    {
+      "mx": 2,
+      "mz": 4,
+      "file": "models/sectors/sector_2_4.glb",
+      "vert_count": 48357,
+      "size_mb": 1.52,
+      "aabb": {
+        "min_x": 2048.0,
+        "min_y": 4.73,
+        "min_z": 4074.3,
+        "max_x": 3074.88,
+        "max_y": 60.46,
+        "max_z": 5120.82
+      }
+    },
+    {
+      "mx": 2,
+      "mz": 5,
+      "file": "models/sectors/sector_2_5.glb",
+      "vert_count": 207062,
+      "size_mb": 6.23,
+      "aabb": {
+        "min_x": 2037.24,
+        "min_y": 7.02,
+        "min_z": 5119.89,
+        "max_x": 3089.98,
+        "max_y": 52.61,
+        "max_z": 6159.52
+      }
+    },
+    {
+      "mx": 2,
+      "mz": 7,
+      "file": "models/sectors/sector_2_7.glb",
+      "vert_count": 389512,
+      "size_mb": 11.64,
+      "aabb": {
+        "min_x": 2048.0,
+        "min_y": 0.98,
+        "min_z": 7168.0,
+        "max_x": 3112.36,
+        "max_y": 40.4,
+        "max_z": 8244.04
+      }
+    },
+    {
+      "mx": 2,
+      "mz": 8,
+      "file": "models/sectors/sector_2_8.glb",
+      "vert_count": 346413,
+      "size_mb": 10.37,
+      "aabb": {
+        "min_x": 2045.32,
+        "min_y": 1.45,
+        "min_z": 8136.13,
+        "max_x": 3100.48,
+        "max_y": 43.73,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -9,
+      "file": "models/sectors/sector_3_-9.glb",
+      "vert_count": 2040,
+      "size_mb": 0.15,
+      "aabb": {
+        "min_x": 3072.0,
+        "min_y": 66.81,
+        "min_z": -9216.0,
+        "max_x": 4096.0,
+        "max_y": 109.48,
+        "max_z": -8192.0
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -8,
+      "file": "models/sectors/sector_3_-8.glb",
+      "vert_count": 82810,
+      "size_mb": 2.54,
+      "aabb": {
+        "min_x": 3072.0,
+        "min_y": 60.53,
+        "min_z": -8192.0,
+        "max_x": 4110.85,
+        "max_y": 117.24,
+        "max_z": -7159.37
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -7,
+      "file": "models/sectors/sector_3_-7.glb",
+      "vert_count": 492448,
+      "size_mb": 14.71,
+      "aabb": {
+        "min_x": 3042.82,
+        "min_y": 55.82,
+        "min_z": -7176.54,
+        "max_x": 4114.19,
+        "max_y": 125.99,
+        "max_z": -6106.27
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -6,
+      "file": "models/sectors/sector_3_-6.glb",
+      "vert_count": 679637,
+      "size_mb": 20.26,
+      "aabb": {
+        "min_x": 3065.18,
+        "min_y": 46.23,
+        "min_z": -6162.98,
+        "max_x": 4104.92,
+        "max_y": 110.05,
+        "max_z": -5113.08
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -5,
+      "file": "models/sectors/sector_3_-5.glb",
+      "vert_count": 405705,
+      "size_mb": 12.11,
+      "aabb": {
+        "min_x": 3064.91,
+        "min_y": 46.15,
+        "min_z": -5127.24,
+        "max_x": 4096.0,
+        "max_y": 126.91,
+        "max_z": -4083.81
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -4,
+      "file": "models/sectors/sector_3_-4.glb",
+      "vert_count": 557926,
+      "size_mb": 16.64,
+      "aabb": {
+        "min_x": 3060.16,
+        "min_y": 33.9,
+        "min_z": -4103.79,
+        "max_x": 4105.51,
+        "max_y": 121.83,
+        "max_z": -3068.05
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -3,
+      "file": "models/sectors/sector_3_-3.glb",
+      "vert_count": 512154,
+      "size_mb": 15.27,
+      "aabb": {
+        "min_x": 3049.08,
+        "min_y": 30.06,
+        "min_z": -3076.53,
+        "max_x": 4115.78,
+        "max_y": 100.31,
+        "max_z": -2039.45
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -2,
+      "file": "models/sectors/sector_3_-2.glb",
+      "vert_count": 587858,
+      "size_mb": 17.53,
+      "aabb": {
+        "min_x": 3018.47,
+        "min_y": 11.75,
+        "min_z": -2057.74,
+        "max_x": 4106.59,
+        "max_y": 97.03,
+        "max_z": -1006.25
+      }
+    },
+    {
+      "mx": 3,
+      "mz": -1,
+      "file": "models/sectors/sector_3_-1.glb",
+      "vert_count": 412226,
+      "size_mb": 12.31,
+      "aabb": {
+        "min_x": 3047.54,
+        "min_y": 5.62,
+        "min_z": -1032.79,
+        "max_x": 4108.87,
+        "max_y": 47.46,
+        "max_z": 16.46
+      }
+    },
+    {
+      "mx": 3,
+      "mz": 2,
+      "file": "models/sectors/sector_3_2.glb",
+      "vert_count": 532722,
+      "size_mb": 15.89,
+      "aabb": {
+        "min_x": 3058.74,
+        "min_y": 18.21,
+        "min_z": 2014.69,
+        "max_x": 4109.35,
+        "max_y": 85.57,
+        "max_z": 3079.77
+      }
+    },
+    {
+      "mx": 3,
+      "mz": 3,
+      "file": "models/sectors/sector_3_3.glb",
+      "vert_count": 480712,
+      "size_mb": 14.35,
+      "aabb": {
+        "min_x": 3066.45,
+        "min_y": 24.86,
+        "min_z": 3062.68,
+        "max_x": 4132.52,
+        "max_y": 90.48,
+        "max_z": 4108.79
+      }
+    },
+    {
+      "mx": 3,
+      "mz": 4,
+      "file": "models/sectors/sector_3_4.glb",
+      "vert_count": 101550,
+      "size_mb": 3.09,
+      "aabb": {
+        "min_x": 3069.83,
+        "min_y": 30.56,
+        "min_z": 4086.12,
+        "max_x": 4096.0,
+        "max_y": 96.9,
+        "max_z": 5120.0
+      }
+    },
+    {
+      "mx": 3,
+      "mz": 5,
+      "file": "models/sectors/sector_3_5.glb",
+      "vert_count": 89004,
+      "size_mb": 2.72,
+      "aabb": {
+        "min_x": 3052.81,
+        "min_y": 22.71,
+        "min_z": 5120.0,
+        "max_x": 4096.0,
+        "max_y": 99.52,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": 3,
+      "mz": 6,
+      "file": "models/sectors/sector_3_6.glb",
+      "vert_count": 48506,
+      "size_mb": 1.52,
+      "aabb": {
+        "min_x": 3063.63,
+        "min_y": 5.0,
+        "min_z": 6144.0,
+        "max_x": 4096.0,
+        "max_y": 85.11,
+        "max_z": 7168.55
+      }
+    },
+    {
+      "mx": 3,
+      "mz": 7,
+      "file": "models/sectors/sector_3_7.glb",
+      "vert_count": 125074,
+      "size_mb": 3.79,
+      "aabb": {
+        "min_x": 3038.92,
+        "min_y": 5.64,
+        "min_z": 7167.45,
+        "max_x": 4099.61,
+        "max_y": 70.51,
+        "max_z": 8199.62
+      }
+    },
+    {
+      "mx": 3,
+      "mz": 8,
+      "file": "models/sectors/sector_3_8.glb",
+      "vert_count": 96172,
+      "size_mb": 2.94,
+      "aabb": {
+        "min_x": 3038.94,
+        "min_y": 15.59,
+        "min_z": 8178.7,
+        "max_x": 4096.0,
+        "max_y": 91.51,
+        "max_z": 9216.84
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -9,
+      "file": "models/sectors/sector_4_-9.glb",
+      "vert_count": 2040,
+      "size_mb": 0.15,
+      "aabb": {
+        "min_x": 4096.0,
+        "min_y": 77.85,
+        "min_z": -9216.0,
+        "max_x": 5120.0,
+        "max_y": 132.12,
+        "max_z": -8192.0
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -8,
+      "file": "models/sectors/sector_4_-8.glb",
+      "vert_count": 47825,
+      "size_mb": 1.51,
+      "aabb": {
+        "min_x": 4091.49,
+        "min_y": 77.85,
+        "min_z": -8192.0,
+        "max_x": 5120.0,
+        "max_y": 134.72,
+        "max_z": -7149.91
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -7,
+      "file": "models/sectors/sector_4_-7.glb",
+      "vert_count": 323603,
+      "size_mb": 9.7,
+      "aabb": {
+        "min_x": 4081.6,
+        "min_y": 56.61,
+        "min_z": -7173.54,
+        "max_x": 5164.41,
+        "max_y": 128.98,
+        "max_z": -6132.94
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -6,
+      "file": "models/sectors/sector_4_-6.glb",
+      "vert_count": 593506,
+      "size_mb": 17.69,
+      "aabb": {
+        "min_x": 4083.62,
+        "min_y": 55.44,
+        "min_z": -6159.83,
+        "max_x": 5131.15,
+        "max_y": 136.87,
+        "max_z": -5096.98
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -5,
+      "file": "models/sectors/sector_4_-5.glb",
+      "vert_count": 207863,
+      "size_mb": 6.25,
+      "aabb": {
+        "min_x": 4096.0,
+        "min_y": 75.07,
+        "min_z": -5129.2,
+        "max_x": 5128.65,
+        "max_y": 141.27,
+        "max_z": -4085.37
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -4,
+      "file": "models/sectors/sector_4_-4.glb",
+      "vert_count": 541277,
+      "size_mb": 16.14,
+      "aabb": {
+        "min_x": 4091.28,
+        "min_y": 44.35,
+        "min_z": -4111.37,
+        "max_x": 5143.32,
+        "max_y": 117.08,
+        "max_z": -3064.06
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -3,
+      "file": "models/sectors/sector_4_-3.glb",
+      "vert_count": 712191,
+      "size_mb": 21.21,
+      "aabb": {
+        "min_x": 4076.81,
+        "min_y": 47.24,
+        "min_z": -3080.06,
+        "max_x": 5130.21,
+        "max_y": 119.5,
+        "max_z": -2037.59
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -2,
+      "file": "models/sectors/sector_4_-2.glb",
+      "vert_count": 731611,
+      "size_mb": 21.79,
+      "aabb": {
+        "min_x": 4086.2,
+        "min_y": 22.3,
+        "min_z": -2058.16,
+        "max_x": 5138.23,
+        "max_y": 98.51,
+        "max_z": -1011.49
+      }
+    },
+    {
+      "mx": 4,
+      "mz": -1,
+      "file": "models/sectors/sector_4_-1.glb",
+      "vert_count": 672189,
+      "size_mb": 20.04,
+      "aabb": {
+        "min_x": 4086.0,
+        "min_y": 20.1,
+        "min_z": -1034.82,
+        "max_x": 5181.01,
+        "max_y": 93.52,
+        "max_z": 28.61
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 0,
+      "file": "models/sectors/sector_4_0.glb",
+      "vert_count": 540149,
+      "size_mb": 16.31,
+      "aabb": {
+        "min_x": 4091.85,
+        "min_y": 21.81,
+        "min_z": -13.78,
+        "max_x": 5133.58,
+        "max_y": 90.97,
+        "max_z": 1042.91
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 2,
+      "file": "models/sectors/sector_4_2.glb",
+      "vert_count": 537126,
+      "size_mb": 16.02,
+      "aabb": {
+        "min_x": 4080.81,
+        "min_y": 33.92,
+        "min_z": 2034.34,
+        "max_x": 5133.79,
+        "max_y": 119.4,
+        "max_z": 3087.54
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 3,
+      "file": "models/sectors/sector_4_3.glb",
+      "vert_count": 607248,
+      "size_mb": 18.1,
+      "aabb": {
+        "min_x": 4049.48,
+        "min_y": 50.76,
+        "min_z": 3054.24,
+        "max_x": 5140.36,
+        "max_y": 127.1,
+        "max_z": 4105.26
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 4,
+      "file": "models/sectors/sector_4_4.glb",
+      "vert_count": 287617,
+      "size_mb": 8.61,
+      "aabb": {
+        "min_x": 4096.0,
+        "min_y": 58.58,
+        "min_z": 4088.92,
+        "max_x": 5139.4,
+        "max_y": 127.86,
+        "max_z": 5126.35
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 5,
+      "file": "models/sectors/sector_4_5.glb",
+      "vert_count": 57491,
+      "size_mb": 1.79,
+      "aabb": {
+        "min_x": 4096.0,
+        "min_y": 53.71,
+        "min_z": 5111.69,
+        "max_x": 5149.57,
+        "max_y": 106.86,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 6,
+      "file": "models/sectors/sector_4_6.glb",
+      "vert_count": 4431,
+      "size_mb": 0.21,
+      "aabb": {
+        "min_x": 4096.0,
+        "min_y": 31.37,
+        "min_z": 6144.0,
+        "max_x": 5120.0,
+        "max_y": 82.16,
+        "max_z": 7168.0
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 7,
+      "file": "models/sectors/sector_4_7.glb",
+      "vert_count": 9054,
+      "size_mb": 0.35,
+      "aabb": {
+        "min_x": 4095.34,
+        "min_y": 16.35,
+        "min_z": 7168.0,
+        "max_x": 5120.0,
+        "max_y": 79.59,
+        "max_z": 8192.0
+      }
+    },
+    {
+      "mx": 4,
+      "mz": 8,
+      "file": "models/sectors/sector_4_8.glb",
+      "vert_count": 5345,
+      "size_mb": 0.24,
+      "aabb": {
+        "min_x": 4096.0,
+        "min_y": 30.3,
+        "min_z": 8192.0,
+        "max_x": 5120.0,
+        "max_y": 102.75,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -8,
+      "file": "models/sectors/sector_5_-8.glb",
+      "vert_count": 2311,
+      "size_mb": 0.16,
+      "aabb": {
+        "min_x": 5120.0,
+        "min_y": 86.89,
+        "min_z": -8192.0,
+        "max_x": 6144.0,
+        "max_y": 137.14,
+        "max_z": -7168.0
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -7,
+      "file": "models/sectors/sector_5_-7.glb",
+      "vert_count": 91857,
+      "size_mb": 2.82,
+      "aabb": {
+        "min_x": 5099.54,
+        "min_y": 69.43,
+        "min_z": -7168.0,
+        "max_x": 6144.0,
+        "max_y": 120.29,
+        "max_z": -6138.2
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -6,
+      "file": "models/sectors/sector_5_-6.glb",
+      "vert_count": 32422,
+      "size_mb": 1.05,
+      "aabb": {
+        "min_x": 5113.82,
+        "min_y": 78.43,
+        "min_z": -6149.21,
+        "max_x": 6146.62,
+        "max_y": 144.05,
+        "max_z": -5116.23
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -5,
+      "file": "models/sectors/sector_5_-5.glb",
+      "vert_count": 122837,
+      "size_mb": 3.74,
+      "aabb": {
+        "min_x": 5110.98,
+        "min_y": 68.96,
+        "min_z": -5127.56,
+        "max_x": 6144.0,
+        "max_y": 141.66,
+        "max_z": -4093.32
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -4,
+      "file": "models/sectors/sector_5_-4.glb",
+      "vert_count": 106073,
+      "size_mb": 3.23,
+      "aabb": {
+        "min_x": 5108.21,
+        "min_y": 56.67,
+        "min_z": -4098.68,
+        "max_x": 6144.0,
+        "max_y": 101.45,
+        "max_z": -3067.21
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -3,
+      "file": "models/sectors/sector_5_-3.glb",
+      "vert_count": 126046,
+      "size_mb": 3.82,
+      "aabb": {
+        "min_x": 5111.92,
+        "min_y": 62.55,
+        "min_z": -3075.15,
+        "max_x": 6144.0,
+        "max_y": 119.65,
+        "max_z": -2044.74
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -2,
+      "file": "models/sectors/sector_5_-2.glb",
+      "vert_count": 97707,
+      "size_mb": 2.99,
+      "aabb": {
+        "min_x": 5000.68,
+        "min_y": 45.71,
+        "min_z": -2054.2,
+        "max_x": 6144.0,
+        "max_y": 92.27,
+        "max_z": -1015.36
+      }
+    },
+    {
+      "mx": 5,
+      "mz": -1,
+      "file": "models/sectors/sector_5_-1.glb",
+      "vert_count": 118348,
+      "size_mb": 3.61,
+      "aabb": {
+        "min_x": 5074.12,
+        "min_y": 52.74,
+        "min_z": -1029.83,
+        "max_x": 6144.0,
+        "max_y": 105.26,
+        "max_z": 5.64
+      }
+    },
+    {
+      "mx": 5,
+      "mz": 0,
+      "file": "models/sectors/sector_5_0.glb",
+      "vert_count": 120995,
+      "size_mb": 3.68,
+      "aabb": {
+        "min_x": 5105.27,
+        "min_y": 23.59,
+        "min_z": -11.89,
+        "max_x": 6144.0,
+        "max_y": 98.5,
+        "max_z": 1026.84
+      }
+    },
+    {
+      "mx": 5,
+      "mz": 2,
+      "file": "models/sectors/sector_5_2.glb",
+      "vert_count": 109024,
+      "size_mb": 3.33,
+      "aabb": {
+        "min_x": 5098.44,
+        "min_y": 45.67,
+        "min_z": 2043.2,
+        "max_x": 6144.0,
+        "max_y": 111.25,
+        "max_z": 3072.0
+      }
+    },
+    {
+      "mx": 5,
+      "mz": 3,
+      "file": "models/sectors/sector_5_3.glb",
+      "vert_count": 132195,
+      "size_mb": 4.02,
+      "aabb": {
+        "min_x": 5100.9,
+        "min_y": 73.88,
+        "min_z": 3072.0,
+        "max_x": 6144.0,
+        "max_y": 126.7,
+        "max_z": 4096.0
+      }
+    },
+    {
+      "mx": 5,
+      "mz": 4,
+      "file": "models/sectors/sector_5_4.glb",
+      "vert_count": 10664,
+      "size_mb": 0.4,
+      "aabb": {
+        "min_x": 5112.75,
+        "min_y": 77.2,
+        "min_z": 4096.0,
+        "max_x": 6144.0,
+        "max_y": 117.82,
+        "max_z": 5120.0
+      }
+    },
+    {
+      "mx": 5,
+      "mz": 5,
+      "file": "models/sectors/sector_5_5.glb",
+      "vert_count": 10418,
+      "size_mb": 0.39,
+      "aabb": {
+        "min_x": 5098.89,
+        "min_y": 38.71,
+        "min_z": 5120.0,
+        "max_x": 6144.0,
+        "max_y": 96.31,
+        "max_z": 6144.0
+      }
+    },
+    {
+      "mx": 5,
+      "mz": 7,
+      "file": "models/sectors/sector_5_7.glb",
+      "vert_count": 3491,
+      "size_mb": 0.19,
+      "aabb": {
+        "min_x": 5120.0,
+        "min_y": 20.73,
+        "min_z": 7168.0,
+        "max_x": 6144.0,
+        "max_y": 87.61,
+        "max_z": 8192.0
+      }
+    },
+    {
+      "mx": 5,
+      "mz": 8,
+      "file": "models/sectors/sector_5_8.glb",
+      "vert_count": 3376,
+      "size_mb": 0.19,
+      "aabb": {
+        "min_x": 5119.53,
+        "min_y": 30.12,
+        "min_z": 8192.0,
+        "max_x": 6144.0,
+        "max_y": 92.28,
+        "max_z": 9216.0
+      }
+    },
+    {
+      "mx": 6,
+      "mz": -6,
+      "file": "models/sectors/sector_6_-6.glb",
+      "vert_count": 2310,
+      "size_mb": 0.16,
+      "aabb": {
+        "min_x": 6141.38,
+        "min_y": 87.25,
+        "min_z": -6144.0,
+        "max_x": 7168.0,
+        "max_y": 136.96,
+        "max_z": -5120.0
       }
     }
   ]
