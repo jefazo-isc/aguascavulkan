@@ -66,75 +66,306 @@ int create_framebuffers(VulkanEngine *eng){
 void destroy_framebuffers(VulkanEngine *eng){
     if(eng->framebuffers){ for(uint32_t i=0;i<eng->imageCount;i++) if(eng->framebuffers[i]!=VK_NULL_HANDLE) vkDestroyFramebuffer(eng->device,eng->framebuffers[i],NULL); free(eng->framebuffers); eng->framebuffers=NULL; }
 }
-int create_pipeline_and_descriptors(VulkanEngine *eng){
-    VkShaderModule vertModule=create_shader_module(eng->device,"shaders/vertex.spv");
-    VkShaderModule fragModule=create_shader_module(eng->device,"shaders/fragment.spv");
-    if(vertModule==VK_NULL_HANDLE||fragModule==VK_NULL_HANDLE) return 0;
-    VkPipelineShaderStageCreateInfo vertStage={0}; vertStage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; vertStage.stage=VK_SHADER_STAGE_VERTEX_BIT; vertStage.module=vertModule; vertStage.pName="main";
-    VkPipelineShaderStageCreateInfo fragStage={0}; fragStage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; fragStage.stage=VK_SHADER_STAGE_FRAGMENT_BIT; fragStage.module=fragModule; fragStage.pName="main";
-    VkPipelineShaderStageCreateInfo stages[]={vertStage,fragStage};
+/* Destruye un shader module válido de forma segura. */
+static void destroy_shader_module_if_valid(VkDevice device, VkShaderModule mod) {
+    if (mod != VK_NULL_HANDLE) {
+        vkDestroyShaderModule(device, mod, NULL);
+    }
+}
+
+/* Inicializa el estado común de viewport, scissor, MSAA y dynamic states (compartido 2D/3D). */
+static void fill_common_dynamic_state(const VulkanEngine *eng,
+                                      VkPipelineInputAssemblyStateCreateInfo *ia,
+                                      VkViewport *vp,
+                                      VkRect2D *sc,
+                                      VkPipelineViewportStateCreateInfo *vps,
+                                      VkDynamicState dyn[2],
+                                      VkPipelineDynamicStateCreateInfo *ds,
+                                      VkPipelineMultisampleStateCreateInfo *ms) {
+    *ia = (VkPipelineInputAssemblyStateCreateInfo){
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+    };
+    *vp = (VkViewport){0.0f, 0.0f, (float)eng->swapchainExtent.width, (float)eng->swapchainExtent.height, 0.0f, 1.0f};
+    *sc = (VkRect2D){{0, 0}, eng->swapchainExtent};
+    *vps = (VkPipelineViewportStateCreateInfo){
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount = 1,
+        .pViewports = vp,
+        .scissorCount = 1,
+        .pScissors = sc
+    };
+    dyn[0] = VK_DYNAMIC_STATE_VIEWPORT;
+    dyn[1] = VK_DYNAMIC_STATE_SCISSOR;
+    *ds = (VkPipelineDynamicStateCreateInfo){
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .dynamicStateCount = 2,
+        .pDynamicStates = dyn
+    };
+    *ms = (VkPipelineMultisampleStateCreateInfo){
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT
+    };
+}
+
+/* Crea el DescriptorSetLayout y PipelineLayout del pipeline 3D opaco. */
+static int create_3d_pipeline_layout(VulkanEngine *eng) {
+    VkDescriptorSetLayoutBinding bindings[4] = {0};
+    bindings[0].binding = 0; bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[0].descriptorCount = 1; bindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[1].binding = 1; bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[1].descriptorCount = 1; bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[2].binding = 2; bindings[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[2].descriptorCount = 1; bindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[3].binding = 3; bindings[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[3].descriptorCount = 1; bindings[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo li = {0};
+    li.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    li.bindingCount = 4;
+    li.pBindings = bindings;
+    if (vkCreateDescriptorSetLayout(eng->device, &li, NULL, &eng->descriptorSetLayout) != VK_SUCCESS) {
+        eng->descriptorSetLayout = VK_NULL_HANDLE;
+        return 0;
+    }
+
+    VkPushConstantRange pcr = {0};
+    pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    pcr.offset = 0;
+    pcr.size = sizeof(PushConstants);
+
+    VkPipelineLayoutCreateInfo pli = {0};
+    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pli.setLayoutCount = 1;
+    pli.pSetLayouts = &eng->descriptorSetLayout;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &pcr;
+    if (vkCreatePipelineLayout(eng->device, &pli, NULL, &eng->pipelineLayout) != VK_SUCCESS) {
+        eng->pipelineLayout = VK_NULL_HANDLE;
+        vkDestroyDescriptorSetLayout(eng->device, eng->descriptorSetLayout, NULL);
+        eng->descriptorSetLayout = VK_NULL_HANDLE;
+        return 0;
+    }
+    return 1;
+}
+
+/* Crea el pipeline 3D opaco (backface culling CCW, depth test/write ON, blending OFF). */
+static int create_3d_pipeline(VulkanEngine *eng) {
+    VkShaderModule vertModule = create_shader_module(eng->device, "shaders/vertex.spv");
+    VkShaderModule fragModule = create_shader_module(eng->device, "shaders/fragment.spv");
+    if (vertModule == VK_NULL_HANDLE || fragModule == VK_NULL_HANDLE) {
+        destroy_shader_module_if_valid(eng->device, fragModule);
+        destroy_shader_module_if_valid(eng->device, vertModule);
+        return 0;
+    }
+
+    VkPipelineShaderStageCreateInfo stages[2] = {
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vertModule, .pName = "main"},
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fragModule, .pName = "main"}
+    };
+
     VkVertexInputBindingDescription bindingDescs[2];
-    bindingDescs[0] = vertex_get_binding_description(); // Binding 0: Per-vertex
-    bindingDescs[1].binding = 1;                         // Binding 1: Per-instance (coches)
-    bindingDescs[1].stride = 96;                         // sizeof(CarInstanceData)
+    bindingDescs[0] = vertex_get_binding_description(); // Binding 0: Per-vertex (32 B)
+    bindingDescs[1].binding = 1;                         // Binding 1: Per-instance (coches, 96 B)
+    bindingDescs[1].stride = 96;
     bindingDescs[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
 
     VkVertexInputAttributeDescription attrDescs[12];
     vertex_get_attribute_descriptions(attrDescs); // Locations 0..5
-
-    // Attribs 6..9: inInstanceModel (mat4)
     for (uint32_t i = 0; i < 4; i++) {
-        attrDescs[6 + i].binding = 1;
-        attrDescs[6 + i].location = 6 + i;
-        attrDescs[6 + i].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-        attrDescs[6 + i].offset = i * 16;
+        // Locations 6..9: inInstanceModel (mat4)
+        attrDescs[6 + i] = (VkVertexInputAttributeDescription){6 + i, 1, VK_FORMAT_R32G32B32A32_SFLOAT, i * 16};
     }
-    // Attrib 10: inInstanceTint (vec4)
-    attrDescs[10].binding = 1;
-    attrDescs[10].location = 10;
-    attrDescs[10].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attrDescs[10].offset = 64;
+    attrDescs[10] = (VkVertexInputAttributeDescription){10, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 64}; // inInstanceTint
+    attrDescs[11] = (VkVertexInputAttributeDescription){11, 1, VK_FORMAT_R32_SFLOAT, 80};          // inInstanceBrake
 
-    // Attrib 11: inInstanceBrake (float)
-    attrDescs[11].binding = 1;
-    attrDescs[11].location = 11;
-    attrDescs[11].format = VK_FORMAT_R32_SFLOAT;
-    attrDescs[11].offset = 80;
+    VkPipelineVertexInputStateCreateInfo vi = {0};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = 2;
+    vi.pVertexBindingDescriptions = bindingDescs;
+    vi.vertexAttributeDescriptionCount = 12;
+    vi.pVertexAttributeDescriptions = attrDescs;
 
-    VkPipelineVertexInputStateCreateInfo vi={0}; vi.sType=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO; vi.vertexBindingDescriptionCount=2; vi.pVertexBindingDescriptions=bindingDescs; vi.vertexAttributeDescriptionCount=12; vi.pVertexAttributeDescriptions=attrDescs;
-    VkPipelineInputAssemblyStateCreateInfo ia={0}; ia.sType=VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    VkViewport vp={0,0,(float)eng->swapchainExtent.width,(float)eng->swapchainExtent.height,0.0f,1.0f};
-    VkRect2D sc={ {0,0}, eng->swapchainExtent };
-    VkPipelineViewportStateCreateInfo vps={0}; vps.sType=VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO; vps.viewportCount=1; vps.pViewports=&vp; vps.scissorCount=1; vps.pScissors=&sc;
-    VkDynamicState dyn[2]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo ds={0}; ds.sType=VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO; ds.dynamicStateCount=2; ds.pDynamicStates=dyn;
-    VkPipelineRasterizationStateCreateInfo rast={0}; rast.sType=VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO; rast.polygonMode=VK_POLYGON_MODE_FILL; rast.lineWidth=1.0f; rast.cullMode=VK_CULL_MODE_NONE; rast.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    VkPipelineMultisampleStateCreateInfo ms={0}; ms.sType=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO; ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
-    VkPipelineDepthStencilStateCreateInfo dss={0}; dss.sType=VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO; dss.depthTestEnable=VK_TRUE; dss.depthWriteEnable=VK_TRUE; dss.depthCompareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
-    VkPipelineColorBlendAttachmentState cbAtt={0};
-    cbAtt.colorWriteMask=VK_COLOR_COMPONENT_R_BIT|VK_COLOR_COMPONENT_G_BIT|VK_COLOR_COMPONENT_B_BIT|VK_COLOR_COMPONENT_A_BIT;
-    cbAtt.blendEnable=VK_TRUE;
-    cbAtt.srcColorBlendFactor=VK_BLEND_FACTOR_SRC_ALPHA;
-    cbAtt.dstColorBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    cbAtt.colorBlendOp=VK_BLEND_OP_ADD;
-    cbAtt.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;
-    cbAtt.dstAlphaBlendFactor=VK_BLEND_FACTOR_ZERO;
-    cbAtt.alphaBlendOp=VK_BLEND_OP_ADD;
-    VkPipelineColorBlendStateCreateInfo cb={0}; cb.sType=VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO; cb.attachmentCount=1; cb.pAttachments=&cbAtt;
-    VkDescriptorSetLayoutBinding bindings[4]={0};
-    bindings[0].binding=0; bindings[0].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; bindings[0].descriptorCount=1; bindings[0].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
-    bindings[1].binding=1; bindings[1].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; bindings[1].descriptorCount=1; bindings[1].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
-    bindings[2].binding=2; bindings[2].descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; bindings[2].descriptorCount=1; bindings[2].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
-    bindings[3].binding=3; bindings[3].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; bindings[3].descriptorCount=1; bindings[3].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo li={0}; li.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO; li.bindingCount=4; li.pBindings=bindings;
-    if(vkCreateDescriptorSetLayout(eng->device,&li,NULL,&eng->descriptorSetLayout)!=VK_SUCCESS){ vkDestroyShaderModule(eng->device,fragModule,NULL); vkDestroyShaderModule(eng->device,vertModule,NULL); return 0; }
-    VkPushConstantRange pcr={0}; pcr.stageFlags=VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; pcr.offset=0; pcr.size=sizeof(PushConstants);
-    VkPipelineLayoutCreateInfo pli={0}; pli.sType=VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO; pli.setLayoutCount=1; pli.pSetLayouts=&eng->descriptorSetLayout; pli.pushConstantRangeCount=1; pli.pPushConstantRanges=&pcr;
-    if(vkCreatePipelineLayout(eng->device,&pli,NULL,&eng->pipelineLayout)!=VK_SUCCESS){ vkDestroyShaderModule(eng->device,fragModule,NULL); vkDestroyShaderModule(eng->device,vertModule,NULL); return 0; }
-    VkGraphicsPipelineCreateInfo pi={0}; pi.sType=VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO; pi.stageCount=2; pi.pStages=stages; pi.pVertexInputState=&vi; pi.pInputAssemblyState=&ia; pi.pViewportState=&vps; pi.pDynamicState=&ds; pi.pRasterizationState=&rast; pi.pMultisampleState=&ms; pi.pDepthStencilState=&dss; pi.pColorBlendState=&cb; pi.layout=eng->pipelineLayout; pi.renderPass=eng->renderPass; pi.subpass=0;
-    VkResult pr=vkCreateGraphicsPipelines(eng->device,VK_NULL_HANDLE,1,&pi,NULL,&eng->graphicsPipeline);
-    vkDestroyShaderModule(eng->device,fragModule,NULL); vkDestroyShaderModule(eng->device,vertModule,NULL);
-    return pr==VK_SUCCESS;
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkViewport vp; VkRect2D sc; VkPipelineViewportStateCreateInfo vps;
+    VkDynamicState dyn[2]; VkPipelineDynamicStateCreateInfo ds;
+    VkPipelineMultisampleStateCreateInfo ms;
+    fill_common_dynamic_state(eng, &ia, &vp, &sc, &vps, dyn, &ds, &ms);
+
+    /* Culling de caras traseras: geometría 3D en winding CCW visto desde afuera. */
+    VkPipelineRasterizationStateCreateInfo rast = {0};
+    rast.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rast.polygonMode = VK_POLYGON_MODE_FILL;
+    rast.lineWidth = 1.0f;
+    rast.cullMode = VK_CULL_MODE_BACK_BIT;
+    rast.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+
+    VkPipelineDepthStencilStateCreateInfo dss = {0};
+    dss.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    dss.depthTestEnable = VK_TRUE;
+    dss.depthWriteEnable = VK_TRUE;
+    dss.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+
+    /* Todos los fragmentos 3D emiten alpha = 1.0 (MAT_ATLAS usa discard). */
+    VkPipelineColorBlendAttachmentState cbAtt = {0};
+    cbAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    cbAtt.blendEnable = VK_FALSE;
+    VkPipelineColorBlendStateCreateInfo cb = {0};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cbAtt;
+
+    if (!create_3d_pipeline_layout(eng)) {
+        destroy_shader_module_if_valid(eng->device, fragModule);
+        destroy_shader_module_if_valid(eng->device, vertModule);
+        return 0;
+    }
+
+    VkGraphicsPipelineCreateInfo pi = {0};
+    pi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pi.stageCount = 2;
+    pi.pStages = stages;
+    pi.pVertexInputState = &vi;
+    pi.pInputAssemblyState = &ia;
+    pi.pViewportState = &vps;
+    pi.pDynamicState = &ds;
+    pi.pRasterizationState = &rast;
+    pi.pMultisampleState = &ms;
+    pi.pDepthStencilState = &dss;
+    pi.pColorBlendState = &cb;
+    pi.layout = eng->pipelineLayout;
+    pi.renderPass = eng->renderPass;
+    pi.subpass = 0;
+
+    VkResult pr = vkCreateGraphicsPipelines(eng->device, VK_NULL_HANDLE, 1, &pi, NULL, &eng->graphicsPipeline);
+    destroy_shader_module_if_valid(eng->device, fragModule);
+    destroy_shader_module_if_valid(eng->device, vertModule);
+    if (pr != VK_SUCCESS) {
+        eng->graphicsPipeline = VK_NULL_HANDLE;
+        vkDestroyPipelineLayout(eng->device, eng->pipelineLayout, NULL);
+        eng->pipelineLayout = VK_NULL_HANDLE;
+        vkDestroyDescriptorSetLayout(eng->device, eng->descriptorSetLayout, NULL);
+        eng->descriptorSetLayout = VK_NULL_HANDLE;
+        return 0;
+    }
+    return 1;
+}
+
+/* Crea el pipeline 2D dedicado al HUD/menú (sin depth test, sin culling, sin descriptores). */
+static int create_2d_hud_pipeline(VulkanEngine *eng) {
+    VkShaderModule vertModule = create_shader_module(eng->device, "shaders/hud_vertex.spv");
+    VkShaderModule fragModule = create_shader_module(eng->device, "shaders/hud_fragment.spv");
+    if (vertModule == VK_NULL_HANDLE || fragModule == VK_NULL_HANDLE) {
+        destroy_shader_module_if_valid(eng->device, fragModule);
+        destroy_shader_module_if_valid(eng->device, vertModule);
+        return 0;
+    }
+
+    VkPipelineShaderStageCreateInfo stages[2] = {
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vertModule, .pName = "main"},
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fragModule, .pName = "main"}
+    };
+
+    /* Solo binding 0 (Vertex de 32 B) y los 2 atributos usados por hud_vertex.vert. */
+    VkVertexInputBindingDescription bindingDesc = vertex_get_binding_description();
+    VkVertexInputAttributeDescription attrDescs[2] = {
+        {0, 0, VK_FORMAT_R32G32_SFLOAT, (uint32_t)offsetof(Vertex, x)},
+        {1, 0, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)offsetof(Vertex, r)}
+    };
+
+    VkPipelineVertexInputStateCreateInfo vi = {0};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &bindingDesc;
+    vi.vertexAttributeDescriptionCount = 2;
+    vi.pVertexAttributeDescriptions = attrDescs;
+
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkViewport vp; VkRect2D sc; VkPipelineViewportStateCreateInfo vps;
+    VkDynamicState dyn[2]; VkPipelineDynamicStateCreateInfo ds;
+    VkPipelineMultisampleStateCreateInfo ms;
+    fill_common_dynamic_state(eng, &ia, &vp, &sc, &vps, dyn, &ds, &ms);
+
+    /* Sin culling: los quads 2D en NDC pueden ser CW o CCW y se ordenan por envío. */
+    VkPipelineRasterizationStateCreateInfo rast = {0};
+    rast.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rast.polygonMode = VK_POLYGON_MODE_FILL;
+    rast.lineWidth = 1.0f;
+    rast.cullMode = VK_CULL_MODE_NONE;
+    rast.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+
+    /* Sin depth test/write: el HUD nunca es recortado por geometría cercana al near plane. */
+    VkPipelineDepthStencilStateCreateInfo dss = {0};
+    dss.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    dss.depthTestEnable = VK_FALSE;
+    dss.depthWriteEnable = VK_FALSE;
+    dss.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+
+    VkPipelineColorBlendAttachmentState cbAtt = {0};
+    cbAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    cbAtt.blendEnable = VK_TRUE;
+    cbAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    cbAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cbAtt.colorBlendOp = VK_BLEND_OP_ADD;
+    cbAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    cbAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    cbAtt.alphaBlendOp = VK_BLEND_OP_ADD;
+    VkPipelineColorBlendStateCreateInfo cb = {0};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cbAtt;
+
+    VkPipelineLayoutCreateInfo pli = {0};
+    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    if (vkCreatePipelineLayout(eng->device, &pli, NULL, &eng->hudPipelineLayout) != VK_SUCCESS) {
+        eng->hudPipelineLayout = VK_NULL_HANDLE;
+        destroy_shader_module_if_valid(eng->device, fragModule);
+        destroy_shader_module_if_valid(eng->device, vertModule);
+        return 0;
+    }
+
+    VkGraphicsPipelineCreateInfo pi = {0};
+    pi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pi.stageCount = 2;
+    pi.pStages = stages;
+    pi.pVertexInputState = &vi;
+    pi.pInputAssemblyState = &ia;
+    pi.pViewportState = &vps;
+    pi.pDynamicState = &ds;
+    pi.pRasterizationState = &rast;
+    pi.pMultisampleState = &ms;
+    pi.pDepthStencilState = &dss;
+    pi.pColorBlendState = &cb;
+    pi.layout = eng->hudPipelineLayout;
+    pi.renderPass = eng->renderPass;
+    pi.subpass = 0;
+
+    VkResult pr = vkCreateGraphicsPipelines(eng->device, VK_NULL_HANDLE, 1, &pi, NULL, &eng->hudPipeline);
+    destroy_shader_module_if_valid(eng->device, fragModule);
+    destroy_shader_module_if_valid(eng->device, vertModule);
+    if (pr != VK_SUCCESS) {
+        eng->hudPipeline = VK_NULL_HANDLE;
+        vkDestroyPipelineLayout(eng->device, eng->hudPipelineLayout, NULL);
+        eng->hudPipelineLayout = VK_NULL_HANDLE;
+        return 0;
+    }
+    return 1;
+}
+
+int create_pipeline_and_descriptors(VulkanEngine *eng) {
+    if (!create_3d_pipeline(eng)) {
+        return 0;
+    }
+    if (!create_2d_hud_pipeline(eng)) {
+        vkDestroyPipeline(eng->device, eng->graphicsPipeline, NULL);
+        eng->graphicsPipeline = VK_NULL_HANDLE;
+        vkDestroyPipelineLayout(eng->device, eng->pipelineLayout, NULL);
+        eng->pipelineLayout = VK_NULL_HANDLE;
+        vkDestroyDescriptorSetLayout(eng->device, eng->descriptorSetLayout, NULL);
+        eng->descriptorSetLayout = VK_NULL_HANDLE;
+        return 0;
+    }
+    return 1;
 }
 int create_sync_objects(VulkanEngine *eng){
     VkSemaphoreCreateInfo si={VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,NULL,0};
@@ -186,9 +417,11 @@ void cleanup_pipeline_and_sync(VulkanEngine *eng){
     }
     eng->renderFinishedSemaphoreCount = 0;
     if(eng->commandPool!=VK_NULL_HANDLE) { vkDestroyCommandPool(eng->device,eng->commandPool,NULL); eng->commandPool = VK_NULL_HANDLE; }
-    if(eng->graphicsPipeline!=VK_NULL_HANDLE) vkDestroyPipeline(eng->device,eng->graphicsPipeline,NULL);
-    if(eng->pipelineLayout!=VK_NULL_HANDLE) vkDestroyPipelineLayout(eng->device,eng->pipelineLayout,NULL);
-    if(eng->descriptorSetLayout!=VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(eng->device,eng->descriptorSetLayout,NULL);
+    if(eng->hudPipeline!=VK_NULL_HANDLE) { vkDestroyPipeline(eng->device,eng->hudPipeline,NULL); eng->hudPipeline = VK_NULL_HANDLE; }
+    if(eng->hudPipelineLayout!=VK_NULL_HANDLE) { vkDestroyPipelineLayout(eng->device,eng->hudPipelineLayout,NULL); eng->hudPipelineLayout = VK_NULL_HANDLE; }
+    if(eng->graphicsPipeline!=VK_NULL_HANDLE) { vkDestroyPipeline(eng->device,eng->graphicsPipeline,NULL); eng->graphicsPipeline = VK_NULL_HANDLE; }
+    if(eng->pipelineLayout!=VK_NULL_HANDLE) { vkDestroyPipelineLayout(eng->device,eng->pipelineLayout,NULL); eng->pipelineLayout = VK_NULL_HANDLE; }
+    if(eng->descriptorSetLayout!=VK_NULL_HANDLE) { vkDestroyDescriptorSetLayout(eng->device,eng->descriptorSetLayout,NULL); eng->descriptorSetLayout = VK_NULL_HANDLE; }
     destroy_framebuffers(eng);
-    if(eng->renderPass!=VK_NULL_HANDLE) vkDestroyRenderPass(eng->device,eng->renderPass,NULL);
+    if(eng->renderPass!=VK_NULL_HANDLE) { vkDestroyRenderPass(eng->device,eng->renderPass,NULL); eng->renderPass = VK_NULL_HANDLE; }
 }

@@ -12,7 +12,7 @@ const uint MAT_STUCCO        = 7u;
 const uint MAT_METAL_CURTAIN = 8u;
 const uint MAT_PHOTO         = 9u;
 const uint MAT_CAR           = 10u;
-const uint MAT_HUD           = 11u;
+// MAT_HUD (11u) se renderiza con el pipeline 2D dedicado (hud_vertex.vert / hud_fragment.frag)
 const uint MAT_SOLID         = 12u;
 
 layout(set=0, binding=0) uniform sampler2D satelliteTex;
@@ -150,12 +150,6 @@ vec3 ACESFilm(vec3 x) {
 }
 
 void main(){
-    // HUD debug overlay: MAT_HUD = quad 2D de pantalla con alpha real (sin luces ni niebla)
-    if (fragMatId == MAT_HUD) {
-        outColor = vec4(fragColor.rgb, fragColor.a);
-        return;
-    }
-
     vec4 sat = texture(satelliteTex, fragTexCoord);
     vec4 fac = texture(facadeTex, fragTexCoord);
     vec3 camPos = lighting.timeParams.yzw;

@@ -160,7 +160,8 @@ static int upload_buffer_to_gpu(VulkanEngine *eng, void *cpuData, size_t byteSiz
 }
 
 
-static void emit_cyan_beacon(Vertex outVerts[12], float cx, float baseY, float cz) {
+/* Emite un beacon vertical visible en 360° (dos planos cruzados con caras frontal y trasera). */
+static void emit_cyan_beacon(Vertex outVerts[24], float cx, float baseY, float cz) {
     const float beaconHeight = 200.0f;
     const float beaconHalfW = 0.4f;
     float topY = baseY + beaconHeight;
@@ -169,22 +170,38 @@ static void emit_cyan_beacon(Vertex outVerts[12], float cx, float baseY, float c
                             0.0f, 0.0f, 0.0f, 0.9f, 1.0f, 1.0f, 1.5f, MAT_SOLID);
 
     size_t bi = 0;
-    // Quad 1 (plano XY)
+    // Quad 1 (plano XY, cara +Z)
     bv.x = cx - beaconHalfW; bv.y = baseY; bv.z = cz; outVerts[bi++] = bv;
     bv.x = cx + beaconHalfW; bv.y = baseY; bv.z = cz; outVerts[bi++] = bv;
     bv.x = cx + beaconHalfW; bv.y = topY;  bv.z = cz; outVerts[bi++] = bv;
     bv.x = cx - beaconHalfW; bv.y = baseY; bv.z = cz; outVerts[bi++] = bv;
     bv.x = cx + beaconHalfW; bv.y = topY;  bv.z = cz; outVerts[bi++] = bv;
     bv.x = cx - beaconHalfW; bv.y = topY;  bv.z = cz; outVerts[bi++] = bv;
+    // Quad 1 (plano XY, cara -Z para backface culling)
+    vertex_set_normal(&bv, 0.0f, 0.0f, -1.0f);
+    bv.x = cx + beaconHalfW; bv.y = baseY; bv.z = cz; outVerts[bi++] = bv;
+    bv.x = cx - beaconHalfW; bv.y = baseY; bv.z = cz; outVerts[bi++] = bv;
+    bv.x = cx - beaconHalfW; bv.y = topY;  bv.z = cz; outVerts[bi++] = bv;
+    bv.x = cx + beaconHalfW; bv.y = baseY; bv.z = cz; outVerts[bi++] = bv;
+    bv.x = cx - beaconHalfW; bv.y = topY;  bv.z = cz; outVerts[bi++] = bv;
+    bv.x = cx + beaconHalfW; bv.y = topY;  bv.z = cz; outVerts[bi++] = bv;
 
-    // Quad 2 (plano ZY)
-    vertex_set_normal(&bv, 1.0f, 0.0f, 0.0f);
+    // Quad 2 (plano ZY, cara -X)
+    vertex_set_normal(&bv, -1.0f, 0.0f, 0.0f);
     bv.x = cx; bv.y = baseY; bv.z = cz - beaconHalfW; outVerts[bi++] = bv;
     bv.x = cx; bv.y = baseY; bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
     bv.x = cx; bv.y = topY;  bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
     bv.x = cx; bv.y = baseY; bv.z = cz - beaconHalfW; outVerts[bi++] = bv;
     bv.x = cx; bv.y = topY;  bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
     bv.x = cx; bv.y = topY;  bv.z = cz - beaconHalfW; outVerts[bi++] = bv;
+    // Quad 2 (plano ZY, cara +X para backface culling)
+    vertex_set_normal(&bv, 1.0f, 0.0f, 0.0f);
+    bv.x = cx; bv.y = baseY; bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
+    bv.x = cx; bv.y = baseY; bv.z = cz - beaconHalfW; outVerts[bi++] = bv;
+    bv.x = cx; bv.y = topY;  bv.z = cz - beaconHalfW; outVerts[bi++] = bv;
+    bv.x = cx; bv.y = baseY; bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
+    bv.x = cx; bv.y = topY;  bv.z = cz - beaconHalfW; outVerts[bi++] = bv;
+    bv.x = cx; bv.y = topY;  bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
 }
 
 static size_t append_gemini_obj_file(VulkanEngine *eng, const char *fullPath, const char *fileName) {
@@ -218,7 +235,7 @@ static size_t append_gemini_obj_file(VulkanEngine *eng, const char *fullPath, co
     float baseY = minY + yAdjustment;
 
     int isPhotoPlane = (strncmp(fileName, "photo_", 6) == 0);
-    size_t beaconCount = isPhotoPlane ? 0 : 12;
+    size_t beaconCount = isPhotoPlane ? 0 : 24;
     size_t addedVerts = geminiMesh->vertexCount + beaconCount;
     size_t newCount = eng->auxVertexCount + addedVerts;
 
@@ -805,7 +822,7 @@ static uint32_t draw_auxiliary_geometry(const VulkanEngine *eng, VkCommandBuffer
     return 1;
 }
 
-static Uint64 render_hud_overlay(VulkanEngine *eng, VkCommandBuffer cmd, VkBuffer staticDummy,
+static Uint64 render_hud_overlay(VulkanEngine *eng, VkCommandBuffer cmd,
                                  uint32_t frameIdx, float deltaTime, float simHour,
                                  int visibleChunks, int totalActiveChunks,
                                  uint32_t visibleVerts, uint32_t auxDrawCalls) {
@@ -857,18 +874,12 @@ static Uint64 render_hud_overlay(VulkanEngine *eng, VkCommandBuffer cmd, VkBuffe
     }
     Uint64 hudCpuTicks = SDL_GetPerformanceCounter() - hudStart;
 
-    if (eng->debugOverlay.vertCount > 0) {
-        PushConstants hudPc = {0};
-        Mat4 identity = mat4_identity();
-        memcpy(hudPc.mvp, identity.m, sizeof(hudPc.mvp));
-        memcpy(hudPc.model, identity.m, sizeof(hudPc.model));
-        vkCmdPushConstants(cmd, eng->pipelineLayout,
-            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-            0, sizeof(PushConstants), &hudPc);
-
-        VkBuffer hudBufs[] = { eng->hudVertexBuffers[frameIdx], staticDummy };
-        VkDeviceSize hudOff[] = { 0, 0 };
-        vkCmdBindVertexBuffers(cmd, 0, 2, hudBufs, hudOff);
+    if (eng->debugOverlay.vertCount > 0 && eng->hudPipeline != VK_NULL_HANDLE) {
+        /* Pipeline 2D dedicado: sin push constants, sin descriptores ni binding de instancias. */
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng->hudPipeline);
+        VkBuffer hudBufs[] = { eng->hudVertexBuffers[frameIdx] };
+        VkDeviceSize hudOff[] = { 0 };
+        vkCmdBindVertexBuffers(cmd, 0, 1, hudBufs, hudOff);
         vkCmdDraw(cmd, (uint32_t)eng->debugOverlay.vertCount, 1, 0, 0);
     }
     return hudCpuTicks;
@@ -1120,8 +1131,8 @@ void vulkan_draw(VulkanEngine *eng, float deltaTime) {
     eng->lastDrawCalls = (uint32_t)visibleChunks + auxDrawCalls + 6 + 1;
     eng->lastVisibleVerts = visibleVerts;
 
-    // === RENDER: HUD Debug Overlay & Menú de Pausa ===
-    Uint64 hudCpuTicks = render_hud_overlay(eng, cmd, staticDummy, frameIdx, deltaTime, simHour,
+    // === RENDER: HUD Debug Overlay & Menú de Pausa (Pipeline 2D dedicado) ===
+    Uint64 hudCpuTicks = render_hud_overlay(eng, cmd, frameIdx, deltaTime, simHour,
                                             visibleChunks, totalActiveChunks, visibleVerts, auxDrawCalls);
 
     eng->chunkSystem.visibleChunks = visibleChunks;

@@ -95,19 +95,19 @@ def _emit_tapered_cylinder(
         nx = 0.5 * (normals[i][0] + normals[j][0])
         nz = 0.5 * (normals[i][2] + normals[j][2])
         nrm = _normalize(nx, 0.0, nz)
-        _emit_quad(verts, ring0[i], ring0[j], ring1[j], ring1[i], nrm, col)
+        _emit_quad(verts, ring0[i], ring1[i], ring1[j], ring0[j], nrm, col)
 
     if cap_top:
         top_c = (cx, y1, cz)
         for i in range(sides):
             j = (i + 1) % sides
-            _emit_tri(verts, top_c, ring1[i], ring1[j], (0.0, 1.0, 0.0), col)
+            _emit_tri(verts, top_c, ring1[j], ring1[i], (0.0, 1.0, 0.0), col)
 
     if cap_bottom:
         bot_c = (cx, y0, cz)
         for i in range(sides):
             j = (i + 1) % sides
-            _emit_tri(verts, bot_c, ring0[j], ring0[i], (0.0, -1.0, 0.0), col)
+            _emit_tri(verts, bot_c, ring0[i], ring0[j], (0.0, -1.0, 0.0), col)
 
 
 def _emit_oriented_box(
@@ -141,12 +141,12 @@ def _emit_oriented_box(
     t11 = _pt(1.0, 1.0, 1.0)
     t01 = _pt(-1.0, 1.0, 1.0)
 
-    _emit_quad(verts, t00, t10, t11, t01, (0.0, 1.0, 0.0), col)   # top
-    _emit_quad(verts, b01, b11, b10, b00, (0.0, -1.0, 0.0), col)  # bottom
-    _emit_quad(verts, b00, b10, t10, t00, (-vx, 0.0, -vz), col)   # -v face
-    _emit_quad(verts, b11, b01, t01, t11, (vx, 0.0, vz), col)     # +v face
-    _emit_quad(verts, b10, b11, t11, t10, (ux, 0.0, uz), col)     # +u cap
-    _emit_quad(verts, b01, b00, t00, t01, (-ux, 0.0, -uz), col)   # -u cap
+    _emit_quad(verts, t00, t01, t11, t10, (0.0, 1.0, 0.0), col)   # top
+    _emit_quad(verts, b01, b00, b10, b11, (0.0, -1.0, 0.0), col)  # bottom
+    _emit_quad(verts, b00, t00, t10, b10, (-vx, 0.0, -vz), col)   # -v face
+    _emit_quad(verts, b11, t11, t01, b01, (vx, 0.0, vz), col)     # +v face
+    _emit_quad(verts, b10, t10, t11, b11, (ux, 0.0, uz), col)     # +u cap
+    _emit_quad(verts, b01, t01, t00, b00, (-ux, 0.0, -uz), col)   # -u cap
 
 
 def make_utility_pole_3d(
@@ -334,7 +334,7 @@ def make_catenary_cable_3d(
                 radial_dirs[k][1] + radial_dirs[kn][1],
                 radial_dirs[k][2] + radial_dirs[kn][2],
             )
-            _emit_quad(verts, r_a[k], r_a[kn], r_b[kn], r_b[k], nrm, color)
+            _emit_quad(verts, r_a[k], r_b[k], r_b[kn], r_a[kn], nrm, color)
 
     return verts
 

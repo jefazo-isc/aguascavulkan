@@ -408,10 +408,10 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
                 verts.append((st_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
                 verts.append((st_p3, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
 
-                # Contrahuella vertical
+                # Contrahuella vertical (cara exterior hacia +dir, el peldaño inferior)
                 ch_p0 = (st_p0[0], sy0, st_p0[2])
                 ch_p1 = (st_p1[0], sy0, st_p1[2])
-                norm_rise = (-dir_x, 0.0, -dir_z)
+                norm_rise = (dir_x, 0.0, dir_z)
                 verts.append((st_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
                 verts.append((ch_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
                 verts.append((ch_p1, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))

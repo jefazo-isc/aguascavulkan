@@ -31,8 +31,8 @@ def make_cylinder(base_x, base_y, base_z, radius, height, segments=6, color=(0.2
             uv0, uv1, uv2, uv3 = (u0, v1), (u1, v1), (u1, v0), (u0, v0)
         else:
             uv0, uv1, uv2, uv3 = (0,0), (0,0), (0,0), (0,0)
-        verts.append((p0,avg_n,uv0,col_rgba,0.0,mat_id)); verts.append((p1,avg_n,uv1,col_rgba,0.0,mat_id)); verts.append((p2,avg_n,uv2,col_rgba,0.0,mat_id))
-        verts.append((p0,avg_n,uv0,col_rgba,0.0,mat_id)); verts.append((p2,avg_n,uv2,col_rgba,0.0,mat_id)); verts.append((p3,avg_n,uv3,col_rgba,0.0,mat_id))
+        verts.append((p0,avg_n,uv0,col_rgba,0.0,mat_id)); verts.append((p2,avg_n,uv2,col_rgba,0.0,mat_id)); verts.append((p1,avg_n,uv1,col_rgba,0.0,mat_id))
+        verts.append((p0,avg_n,uv0,col_rgba,0.0,mat_id)); verts.append((p3,avg_n,uv3,col_rgba,0.0,mat_id)); verts.append((p2,avg_n,uv2,col_rgba,0.0,mat_id))
     return verts
 
 def make_box(cx,cy,cz,wx,wy,wz,color=(0.18,0.18,0.2,1.0),emission=0.0,mat_id=int(MatId.SOLID)):
@@ -215,8 +215,8 @@ def make_shadow_disc(cx, gy, cz, radius, opacity=0.45):
         p1 = (cx + radius * math.cos(a0), y, cz + radius * math.sin(a0))
         p2 = (cx + radius * math.cos(a1), y, cz + radius * math.sin(a1))
         verts.append((p0, norm, (0,0), shadow_col, 0.0, mat_id))
-        verts.append((p1, norm, (0,0), shadow_col, 0.0, mat_id))
         verts.append((p2, norm, (0,0), shadow_col, 0.0, mat_id))
+        verts.append((p1, norm, (0,0), shadow_col, 0.0, mat_id))
     return verts
 
 def make_tree_3d(cx, gy, cz, radius=2.2, species=0, debug_beacon=False):
@@ -264,7 +264,7 @@ def make_grass_patch(cx,gy,cz,size=2.0):
     mat_id=int(MatId.TREE_FOLIAGE)
     h=size*0.5
     q0=(cx-h,gy+0.01,cz-h); q1=(cx+h,gy+0.01,cz-h); q2=(cx+h,gy+0.01,cz+h); q3=(cx-h,gy+0.01,cz+h)
-    return [(q0,norm,(0,0),col,0.0,mat_id),(q1,norm,(0,0),col,0.0,mat_id),(q2,norm,(0,0),col,0.0,mat_id),(q0,norm,(0,0),col,0.0,mat_id),(q2,norm,(0,0),col,0.0,mat_id),(q3,norm,(0,0),col,0.0,mat_id)]
+    return [(q0,norm,(0,0),col,0.0,mat_id),(q2,norm,(0,0),col,0.0,mat_id),(q1,norm,(0,0),col,0.0,mat_id),(q0,norm,(0,0),col,0.0,mat_id),(q3,norm,(0,0),col,0.0,mat_id),(q2,norm,(0,0),col,0.0,mat_id)]
 
 def make_traffic_signal_3d(sig_id,inter_id,phase_group,x,ground_y,z,dir_angle=0.0,street_name=""):
     verts=[]; metal_color=(0.2,0.22,0.24,1.0); housing_color=(0.12,0.12,0.13,1.0); mat_id=int(MatId.STREET)
@@ -278,7 +278,8 @@ def make_traffic_signal_3d(sig_id,inter_id,phase_group,x,ground_y,z,dir_angle=0.
     for name,ly,col in lens_configs:
         start_idx=len(verts); rad=0.10; norm=(ca,0.0,sa)
         p_front_x=head_x+0.15*ca; p_front_z=head_z+0.15*sa; p_perp_x=-sa*rad; p_perp_z=ca*rad
-        q0=(p_front_x-p_perp_x,ly-rad,p_front_z-p_perp_z); q1=(p_front_x+p_perp_x,ly-rad,p_front_z+p_perp_z); q2=(p_front_x+p_perp_x,ly+rad,p_front_z+p_perp_z); q3=(p_front_x-p_perp_x,ly+rad,p_front_z-p_perp_z)
+        # Orden perimetral CCW visto desde +norm=(ca, 0, sa): BL -> TL -> TR -> BR
+        q0=(p_front_x-p_perp_x,ly-rad,p_front_z-p_perp_z); q1=(p_front_x-p_perp_x,ly+rad,p_front_z-p_perp_z); q2=(p_front_x+p_perp_x,ly+rad,p_front_z+p_perp_z); q3=(p_front_x+p_perp_x,ly-rad,p_front_z+p_perp_z)
         verts.append((q0,norm,(0,0),col,0.0,mat_id)); verts.append((q1,norm,(0,0),col,0.0,mat_id)); verts.append((q2,norm,(0,0),col,0.0,mat_id))
         verts.append((q0,norm,(0,0),col,0.0,mat_id)); verts.append((q2,norm,(0,0),col,0.0,mat_id)); verts.append((q3,norm,(0,0),col,0.0,mat_id))
         lens_info[name]={"start":start_idx,"count":6}
@@ -342,13 +343,22 @@ def make_oriented_box(cx, cy, cz, length, height, thickness, dir_w, norm_n, colo
 
     verts = []
     col_rgba = (color[0], color[1], color[2], 1.0)
+    flip = (wx * nz - wz * nx) < 0.0
     for quad, norm in faces:
-        verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
-        verts.append((quad[1], norm, (0, 0), col_rgba, emission, mat_id))
-        verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
-        verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
-        verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
-        verts.append((quad[3], norm, (0, 0), col_rgba, emission, mat_id))
+        if flip:
+            verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[1], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[3], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
+        else:
+            verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[1], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
+            verts.append((quad[3], norm, (0, 0), col_rgba, emission, mat_id))
     return verts
 
 # --- DICCIONARIO DE TRAZOS VECTORIALES 3D PARA NOMENCLATURA VIAL URBANA ---
@@ -450,6 +460,7 @@ def render_text_quads_3d(text, center_pos, dir_w, norm_n, max_w, base_w, base_h,
         pz = center_pos[2] + u * wz + 0.003 * nz
         return (px, py, pz)
 
+    flip = (wx * nz - wz * nx) < 0.0
     curr_u = start_u
     for ch in text:
         strokes = STREET_FONT.get(ch, STREET_FONT.get(' ', []))
@@ -459,12 +470,20 @@ def render_text_quads_3d(text, center_pos, dir_w, norm_n, max_w, base_w, base_h,
             v0 = (y0 - 0.5) * char_h
             v1 = (y1 - 0.5) * char_h
             q0 = get_pos(u0, v0); q1 = get_pos(u1, v0); q2 = get_pos(u1, v1); q3 = get_pos(u0, v1)
-            verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
-            verts.append((q1, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
-            verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
-            verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
-            verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
-            verts.append((q3, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+            if flip:
+                verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q1, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q3, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+            else:
+                verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q1, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+                verts.append((q3, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
         curr_u += char_w + sp
     return verts
 
@@ -514,6 +533,7 @@ def make_facade_street_plate_3d(px, py, pz, length, dir_w, norm_n,
             return (front_pos[0] + u * wx + 0.002 * nx, front_pos[1] + v, front_pos[2] + u * wz + 0.002 * nz)
         return p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1)
 
+    flip_plate = (wx * nz - wz * nx) < 0.0
     for bar in [
         (-hw_in, hh_in - line_t, hw_in, hh_in),       # Barra superior
         (-hw_in, -hh_in, hw_in, -hh_in + line_t),      # Barra inferior
@@ -521,12 +541,20 @@ def make_facade_street_plate_3d(px, py, pz, length, dir_w, norm_n,
         (hw_in - line_t, -hh_in, hw_in, hh_in)        # Barra derecha
     ]:
         q0, q1, q2, q3 = get_quad_pts(bar[0], bar[1], bar[2], bar[3])
-        verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
-        verts.append((q1, norm_3d, (0, 0), sign_border, 0.0, street_mat))
-        verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
-        verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
-        verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
-        verts.append((q3, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+        if flip_plate:
+            verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q1, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q3, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+        else:
+            verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q1, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+            verts.append((q3, norm_3d, (0, 0), sign_border, 0.0, street_mat))
 
     # 4. Línea Superior: Delegación Municipal y Colonia
     clean_del = delegacion.upper()
@@ -803,21 +831,27 @@ def make_zebra_crossing_3d(cx,ground_y,cz,road_dir_angle,road_width=8.0):
     for i in range(num_stripes):
         off=start_offset+i*(stripe_w+gap); scx=cx+off*px; scz=cz+off*pz; hw=stripe_w*0.5; hl=stripe_len*0.5
         q0=(scx-hl*ca-hw*px,y,scz-hl*sa-hw*pz); q1=(scx+hl*ca-hw*px,y,scz+hl*sa-hw*pz); q2=(scx+hl*ca+hw*px,y,scz+hl*sa+hw*pz); q3=(scx-hl*ca+hw*px,y,scz-hl*sa+hw*pz)
-        verts.append((q0,norm,(0.0,0.0),white_col,0.0,mat_id)); verts.append((q1,norm,(1.0,0.0),white_col,0.0,mat_id)); verts.append((q2,norm,(1.0,1.0),white_col,0.0,mat_id))
-        verts.append((q0,norm,(0.0,0.0),white_col,0.0,mat_id)); verts.append((q2,norm,(1.0,1.0),white_col,0.0,mat_id)); verts.append((q3,norm,(0.0,1.0),white_col,0.0,mat_id))
+        verts.append((q0,norm,(0.0,0.0),white_col,0.0,mat_id)); verts.append((q2,norm,(1.0,1.0),white_col,0.0,mat_id)); verts.append((q1,norm,(1.0,0.0),white_col,0.0,mat_id))
+        verts.append((q0,norm,(0.0,0.0),white_col,0.0,mat_id)); verts.append((q3,norm,(0.0,1.0),white_col,0.0,mat_id)); verts.append((q2,norm,(1.0,1.0),white_col,0.0,mat_id))
     return verts
 
 def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.78),wall_color_override=None,category="residencial",x0_map=0,z0_map=0,x1_map=1,z1_map=1):
     verts=[]; n=len(polygon)
     if n<3: return verts
+    # Normalizar polígono a area2 < 0 (CCW visto desde +Y) para que wall_norm y winding apunten afuera
+    polygon = list(polygon)
+    area2 = sum(polygon[i][0]*polygon[(i+1)%n][1] - polygon[(i+1)%n][0]*polygon[i][1] for i in range(n))
+    if area2 > 0.0:
+        polygon.reverse()
     ground_heights=[get_elevation_func(p[0],p[1]) for p in polygon]
     base_y=min(ground_heights); roof_y=base_y+height
     roof_indices=triangulate_2d(polygon); norm_up=(0.0,1.0,0.0)
     roof_col_rgba=(roof_color[0]*0.9,roof_color[1]*0.9,roof_color[2]*0.9,1.0)
     roof_mat=int(MatId.ROOF)
     atlas_mat=int(MatId.ATLAS)
+    # triangulate_2d devuelve triángulos con area > 0 (-Y); invertir a (i0, i2, i1) para +Y CCW
     for i0,i1,i2 in roof_indices:
-        for idx in (i0,i1,i2):
+        for idx in (i0,i2,i1):
             px,pz=polygon[idx]; u=(px-x0_map)/max(1.0,(x1_map-x0_map)); v=(pz-z0_map)/max(1.0,(z1_map-z0_map))
             verts.append(((px,roof_y,pz),norm_up,(u,v),roof_col_rgba,0.0,roof_mat))
 
@@ -1009,12 +1043,14 @@ def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.7
         if edge_len > 6.0 and (int(p0[0]*0.7) + i) % 9 == 0:
             win_y = gy0 + height * 0.55
             win_w = min(1.2, edge_len * 0.22); win_h = 1.0
+            tan_x = dx / edge_len; tan_z = dz / edge_len
+            hw = win_w * 0.5
             mid_x = (p0[0] + p1[0]) * 0.5; mid_z = (p0[1] + p1[1]) * 0.5
             off = 0.05
-            wq0 = (mid_x - win_w*0.5 + wall_norm[0]*off, win_y - win_h*0.5, mid_z + wall_norm[2]*off)
-            wq1 = (mid_x + win_w*0.5 + wall_norm[0]*off, win_y - win_h*0.5, mid_z + wall_norm[2]*off)
-            wq2 = (mid_x + win_w*0.5 + wall_norm[0]*off, win_y + win_h*0.5, mid_z + wall_norm[2]*off)
-            wq3 = (mid_x - win_w*0.5 + wall_norm[0]*off, win_y + win_h*0.5, mid_z + wall_norm[2]*off)
+            wq0 = (mid_x - tan_x*hw + wall_norm[0]*off, win_y - win_h*0.5, mid_z - tan_z*hw + wall_norm[2]*off)
+            wq1 = (mid_x + tan_x*hw + wall_norm[0]*off, win_y - win_h*0.5, mid_z + tan_z*hw + wall_norm[2]*off)
+            wq2 = (mid_x + tan_x*hw + wall_norm[0]*off, win_y + win_h*0.5, mid_z + tan_z*hw + wall_norm[2]*off)
+            wq3 = (mid_x - tan_x*hw + wall_norm[0]*off, win_y + win_h*0.5, mid_z - tan_z*hw + wall_norm[2]*off)
             win_col = (1.0, 0.92, 0.6, 1.0)
             verts.append((wq0, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
             verts.append((wq1, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
@@ -1058,19 +1094,19 @@ def make_stop_sign_3d(x, ground_y, z, dir_angle=0.0):
     
     sign_col = (1.0, 1.0, 1.0, 1.0)
     verts.append((p0, norm_fwd, (u0, v1), sign_col, 0.0, atlas_mat))
+    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0, atlas_mat))
     verts.append((p1, norm_fwd, (u1, v1), sign_col, 0.0, atlas_mat))
-    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0, atlas_mat))
     verts.append((p0, norm_fwd, (u0, v1), sign_col, 0.0, atlas_mat))
-    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0, atlas_mat))
     verts.append((p3, norm_fwd, (u0, v0), sign_col, 0.0, atlas_mat))
+    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0, atlas_mat))
     
     back_col = (0.65, 0.67, 0.70, 1.0)
     verts.append((p1, norm_back, (0, 0), back_col, 0.0, street_mat))
+    verts.append((p3, norm_back, (0, 0), back_col, 0.0, street_mat))
     verts.append((p0, norm_back, (0, 0), back_col, 0.0, street_mat))
-    verts.append((p3, norm_back, (0, 0), back_col, 0.0, street_mat))
     verts.append((p1, norm_back, (0, 0), back_col, 0.0, street_mat))
-    verts.append((p3, norm_back, (0, 0), back_col, 0.0, street_mat))
     verts.append((p2, norm_back, (0, 0), back_col, 0.0, street_mat))
+    verts.append((p3, norm_back, (0, 0), back_col, 0.0, street_mat))
     
     return verts
 

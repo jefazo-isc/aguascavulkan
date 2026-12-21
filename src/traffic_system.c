@@ -220,12 +220,13 @@ static void build_procedural_lens_quad(Vertex q[6], const TrafficSignal* sig, fl
     Vertex v = vertex_make(0.0f, 0.0f, 0.0f, ca, 0.0f, sa,
                            0.0f, 0.0f, color[0], color[1], color[2], 1.0f, 0.0f, MAT_STREET);
 
+    /* Winding CCW respecto a la normal exterior (+ca, 0, +sa) para backface culling. */
     q[0] = v; q[0].x = hx - px; q[0].y = hy - rad; q[0].z = hz - pz;
-    q[1] = v; q[1].x = hx + px; q[1].y = hy - rad; q[1].z = hz + pz;
-    q[2] = v; q[2].x = hx + px; q[2].y = hy + rad; q[2].z = hz + pz;
+    q[1] = v; q[1].x = hx + px; q[1].y = hy + rad; q[1].z = hz + pz;
+    q[2] = v; q[2].x = hx + px; q[2].y = hy - rad; q[2].z = hz + pz;
     q[3] = v; q[3].x = hx - px; q[3].y = hy - rad; q[3].z = hz - pz;
-    q[4] = v; q[4].x = hx + px; q[4].y = hy + rad; q[4].z = hz + pz;
-    q[5] = v; q[5].x = hx - px; q[5].y = hy + rad; q[5].z = hz - pz;
+    q[4] = v; q[4].x = hx - px; q[4].y = hy + rad; q[4].z = hz - pz;
+    q[5] = v; q[5].x = hx + px; q[5].y = hy + rad; q[5].z = hz + pz;
 }
 
 /* Asigna offsets locales contiguos para los 3 lentes de cada semáforo. */

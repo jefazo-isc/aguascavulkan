@@ -21,6 +21,7 @@
 #include "debug_overlay.h"
 #include "vulkan_gltf.h"
 #include "ktx2_loader.h"
+#include "vulkan_types.h"
 
 static int g_tests_run = 0;
 static int g_tests_failed = 0;
@@ -1457,6 +1458,43 @@ static void test_ktx2_loader(void) {
     remove(validPath);
 }
 
+/* Verifica alineamiento/layout compartido del pipeline 2D HUD y validacion de SPV compilados. */
+static void test_pipeline_2d_3d_layout_and_spv(void) {
+    VulkanEngine *eng = calloc(1, sizeof(VulkanEngine));
+    ASSERT_TRUE(eng != NULL, "Allocated VulkanEngine for layout check");
+    if (eng) {
+        ASSERT_TRUE(eng->graphicsPipeline == VK_NULL_HANDLE && eng->hudPipeline == VK_NULL_HANDLE,
+                    "Both 3D and 2D pipelines default to VK_NULL_HANDLE");
+        ASSERT_TRUE(eng->pipelineLayout == VK_NULL_HANDLE && eng->hudPipelineLayout == VK_NULL_HANDLE,
+                    "Both 3D and 2D pipeline layouts default to VK_NULL_HANDLE");
+        free(eng);
+    }
+    ASSERT_TRUE(offsetof(Vertex, x) == 0 && offsetof(Vertex, y) == 4,
+                "HUD vec2 position maps cleanly to offset 0");
+    ASSERT_TRUE(offsetof(Vertex, r) == 20 && offsetof(Vertex, a) == 23,
+                "HUD RGBA color maps cleanly to offset 20");
+
+    const char *spvs[4] = {
+        "shaders/vertex.spv",
+        "shaders/fragment.spv",
+        "shaders/hud_vertex.spv",
+        "shaders/hud_fragment.spv"
+    };
+    for (int i = 0; i < 4; i++) {
+        FILE *f = fopen(spvs[i], "rb");
+        ASSERT_TRUE(f != NULL, "Compiled SPV shader exists");
+        if (f) {
+            uint32_t magic = 0;
+            size_t got = fread(&magic, 1, sizeof(magic), f);
+            fseek(f, 0, SEEK_END);
+            long sz = ftell(f);
+            fclose(f);
+            ASSERT_TRUE(got == sizeof(magic) && magic == 0x07230203u && sz > 16 && (sz % 4) == 0,
+                        "Compiled SPV shader has valid SPIR-V magic and 4-byte alignment");
+        }
+    }
+}
+
 int main(void) {
     test_math_camera();
     test_frustum_culling();
@@ -1476,6 +1514,7 @@ int main(void) {
     test_dem_topography_precision();
     test_logger_system();
     test_ktx2_loader();
+    test_pipeline_2d_3d_layout_and_spv();
 
     printf("[XP Unit Tests C] Ejecutados: %d | Fallidos: %d\n", g_tests_run, g_tests_failed);
     return (g_tests_failed == 0) ? 0 : 1;

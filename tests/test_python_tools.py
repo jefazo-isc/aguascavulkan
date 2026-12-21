@@ -560,6 +560,119 @@ class TestToolFixes(unittest.TestCase):
         # Al menos 2 tris en celda normal + >1000 sub-tris en celda con trinchera
         self.assertGreater(top_tris, 1000)
 
+    def test_generator_ccw_winding_matches_normals(self):
+        import numpy as np
+        import bridge_generator
+        import procedural_props
+        import street_wiring
+
+        def assert_ccw(label, verts):
+            if isinstance(verts, tuple):
+                verts = verts[0]
+            self.assertEqual(len(verts) % 3, 0, label)
+            opposed = 0
+            checked = 0
+            for i in range(0, len(verts), 3):
+                p0, n0 = verts[i][0], verts[i][1]
+                p1, n1 = verts[i + 1][0], verts[i + 1][1]
+                p2, n2 = verts[i + 2][0], verts[i + 2][1]
+                e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+                e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+                gx = e1[1] * e2[2] - e1[2] * e2[1]
+                gy = e1[2] * e2[0] - e1[0] * e2[2]
+                gz = e1[0] * e2[1] - e1[1] * e2[0]
+                if gx * gx + gy * gy + gz * gz < 1e-18:
+                    continue
+                nx = n0[0] + n1[0] + n2[0]
+                ny = n0[1] + n1[1] + n2[1]
+                nz = n0[2] + n1[2] + n2[2]
+                if nx * nx + ny * ny + nz * nz < 1e-12:
+                    continue
+                checked += 1
+                if gx * nx + gy * ny + gz * nz < 0.0:
+                    opposed += 1
+            self.assertGreater(checked, 0, label)
+            self.assertEqual(opposed, 0, f"{label}: {opposed}/{checked} triángulos invertidos")
+
+        class _FlatGrid:
+            def get_mesh_height(self, _x, _z):
+                return 0.0
+
+        poly_pos = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+        poly_neg = list(reversed(poly_pos))
+        flat = _FlatGrid()
+
+        cases = [
+            ("cylinder", procedural_props.make_cylinder(0, 0, 0, 1.0, 3.0, segments=8)),
+            ("box", procedural_props.make_box(0, 0, 0, 2, 2, 2)),
+            ("icosahedron", procedural_props.make_icosahedron(0, 0, 0, 2.0)),
+            ("shadow_disc", procedural_props.make_shadow_disc(0, 0, 0, 2.0)),
+            ("grass_patch", procedural_props.make_grass_patch(0, 0, 0, 2.0)),
+            ("tree_3d", procedural_props.make_tree_3d(0, 0, 0)),
+            ("traffic_signal_3d", procedural_props.make_traffic_signal_3d(1, 1, 0, 0, 0, 0)),
+            ("oriented_box_pos", procedural_props.make_oriented_box(0, 0, 0, 4, 2, 1, (1, 0), (0, 1))),
+            ("oriented_box_neg", procedural_props.make_oriented_box(0, 0, 0, 4, 2, 1, (1, 0), (0, -1))),
+            ("street_plate_pos", procedural_props.make_facade_street_plate_3d(0, 2, 0, 1.2, (1, 0), (0, 1), "AV. LOPEZ")),
+            ("street_plate_neg", procedural_props.make_facade_street_plate_3d(0, 2, 0, 1.2, (1, 0), (0, -1), "AV. LOPEZ")),
+            ("zebra_crossing", procedural_props.make_zebra_crossing_3d(0, 0, 0, 0, 6)),
+            ("stop_sign", procedural_props.make_stop_sign_3d(0, 0, 0, 0)),
+            ("fire_hydrant", procedural_props.make_fire_hydrant_3d(0, 0, 0)),
+            ("chainlink_fence", procedural_props.make_chainlink_fence_3d((0, 0), (10, 0), 0, 0)),
+            ("railing", procedural_props.make_railing_3d((0, 0), (10, 0), 0, 0)),
+            ("rolcar_sign", procedural_props.make_rolcar_elevated_sign_3d(0, 0, 0, 0)),
+            ("building_res_pos", procedural_props.make_building_3d(poly_pos, 6.0, flat.get_mesh_height, category="residencial")),
+            ("building_res_neg", procedural_props.make_building_3d(poly_neg, 6.0, flat.get_mesh_height, category="residencial")),
+            ("building_rolcar_pos", procedural_props.make_building_3d(poly_pos, 6.0, flat.get_mesh_height, category="rolcar")),
+            ("utility_pole", street_wiring.make_utility_pole_3d(0, 0, 0, 0, has_transformer=True)),
+            ("catenary_cable", street_wiring.make_catenary_cable_3d((0, 5, 0), (10, 5, 0))),
+            ("ped_bridge", bridge_generator.make_pedestrian_bridge_3d([(0, 0), (20, 0)], mesh_grid=flat)),
+            ("civil_bridge", bridge_generator.make_civil_bridge_3d([(0, 0), (20, 0), (40, 0)], mesh_grid=flat)),
+        ]
+        for label, verts in cases:
+            assert_ccw(label, verts)
+
+        # Verificar sector_0_0.glb (versionado) sin triángulos opuestos a sus normales
+        sector_path = os.path.join(ROOT, "models", "sectors", "sector_0_0.glb")
+        if os.path.exists(sector_path):
+            with open(sector_path, "rb") as f:
+                magic, ver, _ = struct.unpack("<III", f.read(12))
+                self.assertEqual((magic, ver), (0x46546C67, 2))
+                jlen, _ = struct.unpack("<II", f.read(8))
+                gltf = json.loads(f.read(jlen).decode("utf-8"))
+                f.read(8)
+                bin_base = f.tell()
+                accessors, bvs = gltf["accessors"], gltf["bufferViews"]
+                opposed = 0
+                for prim in gltf["meshes"][0]["primitives"]:
+                    attrs = prim["attributes"]
+                    p_acc, n_acc, i_acc = accessors[attrs["POSITION"]], accessors[attrs["NORMAL"]], accessors[prim["indices"]]
+                    p_bv, n_bv, i_bv = bvs[p_acc["bufferView"]], bvs[n_acc["bufferView"]], bvs[i_acc["bufferView"]]
+                    f.seek(bin_base + p_bv.get("byteOffset", 0) + p_acc.get("byteOffset", 0))
+                    pos = np.fromfile(f, dtype="<f4", count=p_acc["count"] * 3).reshape(-1, 3)
+                    f.seek(bin_base + n_bv.get("byteOffset", 0) + n_acc.get("byteOffset", 0))
+                    nrm = np.fromfile(f, dtype="i1", count=n_acc["count"] * 3).reshape(-1, 3).astype(np.float32)
+                    f.seek(bin_base + i_bv.get("byteOffset", 0) + i_acc.get("byteOffset", 0))
+                    i_dt = "<u2" if i_acc["componentType"] == 5123 else "<u4"
+                    idx = np.fromfile(f, dtype=i_dt, count=i_acc["count"])
+                    tris = idx[: (len(idx) // 3) * 3].reshape(-1, 3)
+                    g = np.cross(pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]])
+                    n_sum = nrm[tris[:, 0]] + nrm[tris[:, 1]] + nrm[tris[:, 2]]
+                    opposed += int((np.einsum("ij,ij->i", g, n_sum) < 0.0).sum())
+                self.assertEqual(opposed, 0, f"sector_0_0.glb tiene {opposed} triángulos invertidos")
+
+    def test_2d_3d_shaders_separated(self):
+        frag_3d = Path(ROOT, "shaders", "fragment.frag").read_text(encoding="utf-8")
+        self.assertNotIn("if (fragMatId == MAT_HUD)", frag_3d)
+        self.assertTrue(Path(ROOT, "shaders", "hud_vertex.vert").is_file())
+        self.assertTrue(Path(ROOT, "shaders", "hud_fragment.frag").is_file())
+        for name in ("vertex.spv", "fragment.spv", "hud_vertex.spv", "hud_fragment.spv"):
+            spv_path = Path(ROOT, "shaders", name)
+            self.assertTrue(spv_path.is_file(), f"Falta shader compilado: {name}")
+            data = spv_path.read_bytes()
+            self.assertGreater(len(data), 16)
+            self.assertEqual(len(data) % 4, 0)
+            self.assertEqual(struct.unpack_from("<I", data, 0)[0], 0x07230203)
+
 
 class TestGenerateSatelliteKtx2(unittest.TestCase):
     def test_bc1_roundtrip_and_solid_color_invariant(self):

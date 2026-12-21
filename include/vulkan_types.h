@@ -65,6 +65,8 @@ typedef struct VulkanEngine {
     VkFramebuffer *framebuffers;
     VkPipelineLayout pipelineLayout;
     VkPipeline graphicsPipeline;
+    VkPipelineLayout hudPipelineLayout; // Layout vacío para HUD 2D (sin descriptores ni push constants)
+    VkPipeline hudPipeline;             // Pipeline 2D dedicado (alpha blend, sin depth test ni culling)
 
     // --- Commands & Sync (Doble Buffer Frames in Flight) ---
     VkCommandPool commandPool;
