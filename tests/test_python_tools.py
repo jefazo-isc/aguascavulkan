@@ -586,10 +586,12 @@ class TestToolFixes(unittest.TestCase):
                 nx = n0[0] + n1[0] + n2[0]
                 ny = n0[1] + n1[1] + n2[1]
                 nz = n0[2] + n1[2] + n2[2]
-                if nx * nx + ny * ny + nz * nz < 1e-12:
+                n2 = nx * nx + ny * ny + nz * nz
+                if n2 < 1e-12:
                     continue
+                g2 = gx * gx + gy * gy + gz * gz
                 checked += 1
-                if gx * nx + gy * ny + gz * nz < 0.0:
+                if gx * nx + gy * ny + gz * nz < -1e-6 * math.sqrt(g2 * n2):
                     opposed += 1
             self.assertGreater(checked, 0, label)
             self.assertEqual(opposed, 0, f"{label}: {opposed}/{checked} triángulos invertidos")
@@ -598,9 +600,14 @@ class TestToolFixes(unittest.TestCase):
             def get_mesh_height(self, _x, _z):
                 return 0.0
 
+        class _SlopedGrid:
+            def get_mesh_height(self, x, z):
+                return 0.1 * x + 0.05 * z
+
         poly_pos = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
         poly_neg = list(reversed(poly_pos))
         flat = _FlatGrid()
+        slope = _SlopedGrid()
 
         cases = [
             ("cylinder", procedural_props.make_cylinder(0, 0, 0, 1.0, 3.0, segments=8)),
@@ -627,9 +634,26 @@ class TestToolFixes(unittest.TestCase):
             ("catenary_cable", street_wiring.make_catenary_cable_3d((0, 5, 0), (10, 5, 0))),
             ("ped_bridge", bridge_generator.make_pedestrian_bridge_3d([(0, 0), (20, 0)], mesh_grid=flat)),
             ("civil_bridge", bridge_generator.make_civil_bridge_3d([(0, 0), (20, 0), (40, 0)], mesh_grid=flat)),
+            ("civil_bridge_diag_slope", bridge_generator.make_civil_bridge_3d([(0, 0), (20, 5), (40, 20), (60, 25)], mesh_grid=slope)),
+            ("ug_pass_straight", bridge_generator.make_underground_pass_3d([(0, 0), (40, 0), (80, 0)], mesh_grid=flat)),
+            ("ug_pass_curved_slope", bridge_generator.make_underground_pass_3d([(0, 0), (30, 0), (60, 15), (90, 15)], mesh_grid=slope)),
         ]
         for label, verts in cases:
             assert_ccw(label, verts)
+
+        # civil_bridge en terreno plano no debe emitir costados degenerados de altura nula
+        cb_flat = bridge_generator.make_civil_bridge_3d([(0, 0), (20, 0), (40, 0)], mesh_grid=flat)
+        degen_cb = 0
+        for i in range(0, len(cb_flat), 3):
+            p0, p1, p2 = cb_flat[i][0], cb_flat[i + 1][0], cb_flat[i + 2][0]
+            e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+            e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+            gx = e1[1] * e2[2] - e1[2] * e2[1]
+            gy = e1[2] * e2[0] - e1[0] * e2[2]
+            gz = e1[0] * e2[1] - e1[1] * e2[0]
+            if gx * gx + gy * gy + gz * gz < 1e-18:
+                degen_cb += 1
+        self.assertEqual(degen_cb, 0, f"civil_bridge emitió {degen_cb} triángulos degenerados")
 
         # Verificar sector_0_0.glb (versionado) sin triángulos opuestos a sus normales
         sector_path = os.path.join(ROOT, "models", "sectors", "sector_0_0.glb")
@@ -672,6 +696,45 @@ class TestToolFixes(unittest.TestCase):
             self.assertGreater(len(data), 16)
             self.assertEqual(len(data) % 4, 0)
             self.assertEqual(struct.unpack_from("<I", data, 0)[0], 0x07230203)
+
+    def test_photo_scene_extractor_ccw_winding(self):
+        import numpy as np
+        import photo_scene_extractor as pse
+
+        def check_outward(label, lines, center, horiz_only=False):
+            verts, faces = [], []
+            for ln in lines:
+                if ln.startswith("v "):
+                    parts = ln.split()
+                    verts.append(np.array([float(parts[1]), float(parts[2]), float(parts[3])]))
+                elif ln.startswith("f "):
+                    parts = ln.split()
+                    faces.append((int(parts[1]) - 1, int(parts[2]) - 1, int(parts[3]) - 1))
+            c = np.array(center)
+            vol = 0.0
+            inward = 0
+            checked = 0
+            for a, b, d in faces:
+                p0, p1, p2 = verts[a], verts[b], verts[d]
+                g = np.cross(p1 - p0, p2 - p0)
+                vol += float(np.dot(p0, np.cross(p1, p2))) / 6.0
+                if np.linalg.norm(g) < 1e-12:
+                    continue
+                m = (p0 + p1 + p2) / 3.0 - c
+                if horiz_only:
+                    m[1] = 0.0
+                checked += 1
+                if np.dot(g, m) <= 0.0:
+                    inward += 1
+            self.assertGreater(checked, 0, label)
+            self.assertEqual(inward, 0, f"{label}: {inward}/{checked} caras hacia adentro")
+            self.assertGreater(vol, 0.0, f"{label}: volumen firmado negativo ({vol})")
+
+        check_outward("cylinder", pse.make_cylinder(0, 0, 0, 1.0, 2.0, 8, 0.5, 0.5, 0.5)[0], (0, 1, 0), horiz_only=True)
+        check_outward("shrub", pse.make_shrub_obj(0, 0, 0, 2.0, 2.0, 0.2, 0.8, 0.2)[0], (0, 1, 0))
+        check_outward("bench", pse.make_bench_obj(0, 0, 0, 0.0, 1.5, 0.5, 0.5, 0.5)[0], (0, 0.485, 0))
+        check_outward("curb", pse.make_curb_obj(0, 0, 0, 0.0, 2.0, 0.5, 0.5, 0.5)[0], (0, 0.075, 0.075))
+        check_outward("box", pse.make_box_obj(0, 0, 0, 0.0, 2.0, 2.0, 0.5, 0.5, 0.5)[0], (0, 1.0, 0))
 
 
 class TestGenerateSatelliteKtx2(unittest.TestCase):

@@ -176,8 +176,9 @@ def make_cylinder(cx, cy, cz, radius, height, segments, color_r, color_g, color_
         b1 = base_idx + ni
         t0 = base_idx + segments + i
         t1 = base_idx + segments + ni
-        lines.append(f"f {b0} {b1} {t1}")
-        lines.append(f"f {b0} {t1} {t0}")
+        # Winding CCW exterior para backface culling
+        lines.append(f"f {b0} {t1} {b1}")
+        lines.append(f"f {b0} {t0} {t1}")
     return lines, 2 * segments
 
 
@@ -281,8 +282,9 @@ def make_shrub_obj(world_x, world_y, world_z, height_m, width_m,
             b = grid[vi][(ui + 1) % segs_u]
             c = grid[vi + 1][(ui + 1) % segs_u]
             d = grid[vi + 1][ui]
-            lines.append(f"f {a} {b} {c}")
-            lines.append(f"f {a} {c} {d}")
+            # Winding CCW exterior (phi sube de base a ápice)
+            lines.append(f"f {a} {c} {b}")
+            lines.append(f"f {a} {d} {c}")
     return lines, vcount
 
 
@@ -320,8 +322,9 @@ def make_bench_obj(world_x, world_y, world_z, heading_deg,
     b = base_idx
     for face in [(b,b+1,b+5,b+4),(b+1,b+2,b+6,b+5),(b+2,b+3,b+7,b+6),
                  (b+3,b,b+4,b+7),(b+4,b+5,b+6,b+7),(b,b+3,b+2,b+1)]:
-        lines.append(f"f {face[0]} {face[1]} {face[2]}")
-        lines.append(f"f {face[0]} {face[2]} {face[3]}")
+        # Winding CCW exterior en las 6 caras de la caja
+        lines.append(f"f {face[0]} {face[2]} {face[1]}")
+        lines.append(f"f {face[0]} {face[3]} {face[2]}")
     return lines, 8
 
 
@@ -343,8 +346,9 @@ def make_curb_obj(world_x, world_y, world_z, heading_deg,
     b = base_idx
     for face in [(b,b+1,b+5,b+4),(b+1,b+2,b+6,b+5),(b+2,b+3,b+7,b+6),
                  (b+3,b,b+4,b+7),(b+4,b+5,b+6,b+7),(b,b+3,b+2,b+1)]:
-        lines.append(f"f {face[0]} {face[1]} {face[2]}")
-        lines.append(f"f {face[0]} {face[2]} {face[3]}")
+        # Winding CCW exterior en las 6 caras de la caja
+        lines.append(f"f {face[0]} {face[2]} {face[1]}")
+        lines.append(f"f {face[0]} {face[3]} {face[2]}")
     return lines, 8
 
 
@@ -390,8 +394,9 @@ def make_box_obj(world_x, world_y, world_z, heading_deg,
     b = base_idx
     for face in [(b, b+1, b+5, b+4), (b+1, b+2, b+6, b+5), (b+2, b+3, b+7, b+6),
                  (b+3, b, b+4, b+7), (b+4, b+5, b+6, b+7), (b, b+3, b+2, b+1)]:
-        lines.append(f"f {face[0]} {face[1]} {face[2]}")
-        lines.append(f"f {face[0]} {face[2]} {face[3]}")
+        # Winding CCW exterior en las 6 caras de la caja
+        lines.append(f"f {face[0]} {face[2]} {face[1]}")
+        lines.append(f"f {face[0]} {face[3]} {face[2]}")
     return lines, 8
 
 

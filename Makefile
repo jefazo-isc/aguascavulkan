@@ -72,7 +72,7 @@ $(BUILDDIR)/test_c_modules.o: tests/test_c_modules.c | $(BUILDDIR)
 $(TEST_BIN): $(TEST_OBJS) | $(BUILDDIR)
 	$(CC) $(TEST_OBJS) -o $(TEST_BIN) $(LIBS)
 
-test: $(TEST_BIN)
+test: $(TEST_BIN) $(SPV_VERT) $(SPV_FRAG)
 	./$(TEST_BIN)
 	python3 -m unittest discover -s tests -v
 
