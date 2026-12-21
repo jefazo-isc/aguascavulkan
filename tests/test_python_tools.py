@@ -633,6 +633,19 @@ class TestGenerateSatelliteKtx2(unittest.TestCase):
                 self.assertLess(off, prev_off)
                 prev_off = off
 
+    def test_downsample_mip_linear_strip_equivalence(self):
+        import numpy as np
+
+        rng = np.random.default_rng(7)
+        rgb = rng.integers(0, 256, size=(10, 14, 3), dtype=np.uint8)
+        full = generate_satellite_ktx2.downsample_mip_linear(rgb, strip_rows=256)
+        stripped = generate_satellite_ktx2.downsample_mip_linear(rgb, strip_rows=2)
+        self.assertEqual(full.shape, (5, 7, 3))
+        self.assertTrue(np.array_equal(full, stripped))
+        # Casos 1D: H=1 o W=1
+        self.assertEqual(generate_satellite_ktx2.downsample_mip_linear(rgb[:1, :, :]).shape, (1, 7, 3))
+        self.assertEqual(generate_satellite_ktx2.downsample_mip_linear(rgb[:, :1, :]).shape, (5, 1, 3))
+
 
 if __name__ == "__main__":
     unittest.main()

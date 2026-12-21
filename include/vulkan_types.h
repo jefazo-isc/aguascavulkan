@@ -37,6 +37,7 @@ typedef struct VulkanEngine {
     uint32_t graphicsQueueFamily;
     VkDevice device;
     VkQueue graphicsQueue;
+    int textureCompressionBCEnabled; // 1 si vkCreateDevice habilito textureCompressionBC
 
     // --- Subasignadores Centrales de Memoria Vulkan (Tier S) ---
     VulkanMemoryPool vramBufferPool;  // DEVICE_LOCAL exclusivo para VkBuffer (geometría estática VBOs e IBOs)

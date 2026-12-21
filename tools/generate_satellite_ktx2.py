@@ -187,23 +187,32 @@ def decode_bc1_image(data: bytes, width: int, height: int) -> np.ndarray:
     return np.clip(np.rint(img[:height, :width]), 0, 255).astype(np.uint8)
 
 
-def downsample_mip_linear(rgb: np.ndarray) -> np.ndarray:
-    """Genera el siguiente nivel mip promediando en espacio lineal sRGB."""
+def downsample_mip_linear(rgb: np.ndarray, strip_rows: int = 256) -> np.ndarray:
+    """Genera el siguiente nivel mip promediando en espacio lineal sRGB por franjas (baja RAM)."""
     h, w, _ = rgb.shape
     nh = max(1, h // 2)
     nw = max(1, w // 2)
-    src = rgb[: nh * 2, : nw * 2, :3]
+    out = np.empty((nh, nw, 3), dtype=np.uint8)
     if h >= 2 and w >= 2:
-        lin = _SRGB_TO_LIN[src]
-        avg = lin.reshape(nh, 2, nw, 2, 3).mean(axis=(1, 3))
-    elif h >= 2:
+        step = max(2, strip_rows - (strip_rows % 2))
+        for y0 in range(0, nh * 2, step):
+            y1 = min(nh * 2, y0 + step)
+            oy0 = y0 // 2
+            oy1 = y1 // 2
+            lin = _SRGB_TO_LIN[rgb[y0:y1, : nw * 2, :3]]
+            avg = lin.reshape(oy1 - oy0, 2, nw, 2, 3).mean(axis=(1, 3))
+            idx = np.clip(np.rint(avg * 4095.0), 0, 4095).astype(np.int32)
+            out[oy0:oy1] = _LIN_TO_SRGB[idx]
+        return out
+    if h >= 2:
         lin = _SRGB_TO_LIN[rgb[: nh * 2, :1, :3]]
         avg = lin.reshape(nh, 2, 1, 3).mean(axis=1)
     else:
         lin = _SRGB_TO_LIN[rgb[:1, : nw * 2, :3]]
         avg = lin.reshape(1, nw, 2, 3).mean(axis=2)
     idx = np.clip(np.rint(avg * 4095.0), 0, 4095).astype(np.int32)
-    return _LIN_TO_SRGB[idx]
+    out[:] = _LIN_TO_SRGB[idx]
+    return out
 
 
 def _build_dfd_basic(
@@ -363,7 +372,11 @@ def generate_ktx2_from_array(
     """Codifica un arreglo RGB/RGBA uint8 en bytes KTX 2.0 con o sin mipmaps."""
     if fmt_name == "bc1":
         vk_format = VK_FORMAT_BC1_RGB_SRGB_BLOCK
-        cur = np.ascontiguousarray(pixels[:, :, :3], dtype=np.uint8)
+        # Evitar copia completa si la entrada ya es RGB uint8 contigua (ahorra ~192 MB en 8K)
+        if pixels.dtype == np.uint8 and pixels.shape[2] == 3 and pixels.flags["C_CONTIGUOUS"]:
+            cur = pixels
+        else:
+            cur = np.ascontiguousarray(pixels[:, :, :3], dtype=np.uint8)
     elif fmt_name == "rgba8":
         vk_format = VK_FORMAT_R8G8B8A8_SRGB
         if pixels.shape[2] == 3:

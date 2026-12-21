@@ -581,23 +581,28 @@ static int upload_image_and_view(VulkanEngine *eng, unsigned char *pixels, int i
     return create_image_view(eng, *outImage, outView, fmt, mipLevels);
 }
 
+/* Verifica que el formato soporte muestreo con filtro lineal en tiling óptimo. */
 static int format_supports_linear_filter(VkPhysicalDevice physicalDevice, VkFormat fmt) {
     VkFormatProperties props;
     vkGetPhysicalDeviceFormatProperties(physicalDevice, fmt, &props);
     return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
 }
 
-static int ktx2_format_is_supported(VkPhysicalDevice physicalDevice, const Ktx2Texture *tex,
+/* Comprueba soporte lógico (textureCompressionBC) y físico para cargar un KTX2. */
+static int ktx2_format_is_supported(const VulkanEngine *eng, const Ktx2Texture *tex,
                                     VkFilter *outFilter) {
+    if (tex->isBlockCompressed && !eng->textureCompressionBCEnabled) {
+        return 0;
+    }
     VkPhysicalDeviceFeatures features = {0};
-    vkGetPhysicalDeviceFeatures(physicalDevice, &features);
+    vkGetPhysicalDeviceFeatures(eng->physicalDevice, &features);
     if (tex->isBlockCompressed && features.textureCompressionBC != VK_TRUE) {
         return 0;
     }
 
     VkFormat fmt = (VkFormat)tex->vkFormat;
     VkFormatProperties props;
-    vkGetPhysicalDeviceFormatProperties(physicalDevice, fmt, &props);
+    vkGetPhysicalDeviceFormatProperties(eng->physicalDevice, fmt, &props);
     VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                                     VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     if ((props.optimalTilingFeatures & required) != required) {
@@ -610,6 +615,7 @@ static int ktx2_format_is_supported(VkPhysicalDevice physicalDevice, const Ktx2T
     return 1;
 }
 
+/* Copia todos los niveles mip desde el mmap KTX2 a VRAM mediante un staging buffer. */
 static int upload_ktx2_mip_chain(VulkanEngine *eng, const Ktx2MappedFile *file,
                                  const Ktx2Texture *tex, VkImage dstImage) {
     size_t offsets[KTX2_MAX_LEVELS] = {0};
@@ -657,6 +663,7 @@ static int upload_ktx2_mip_chain(VulkanEngine *eng, const Ktx2MappedFile *file,
     return ok;
 }
 
+/* Intenta cargar una textura satelital KTX2 específica y crear su VkImageView. */
 static int try_load_ktx2_path(VulkanEngine *eng, const char *path,
                               uint32_t *outMipLevels, VkFilter *outFilter) {
     Ktx2MappedFile mapped = {0};
@@ -669,7 +676,7 @@ static int try_load_ktx2_path(VulkanEngine *eng, const char *path,
         ktx2_mmap_close(&mapped);
         return 0;
     }
-    if (!ktx2_format_is_supported(eng->physicalDevice, &tex, &filter)) {
+    if (!ktx2_format_is_supported(eng, &tex, &filter)) {
         fprintf(stderr, "[Textura] AVISO: GPU sin soporte para VkFormat %u en %s, usando fallback PNG\n",
                 tex.vkFormat, path);
         ktx2_mmap_close(&mapped);

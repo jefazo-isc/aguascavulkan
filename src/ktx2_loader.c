@@ -10,6 +10,7 @@ static const uint8_t KTX2_MAGIC[12] = {
     0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A
 };
 
+/* Extrae un entero little-endian de 32 bits sin asumir alineamiento. */
 static uint32_t read_le32(const uint8_t *p) {
     return (uint32_t)p[0] |
            ((uint32_t)p[1] << 8) |
@@ -17,14 +18,17 @@ static uint32_t read_le32(const uint8_t *p) {
            ((uint32_t)p[3] << 24);
 }
 
+/* Extrae un entero little-endian de 64 bits combinando dos palabras de 32 bits. */
 static uint64_t read_le64(const uint8_t *p) {
     return (uint64_t)read_le32(p) | ((uint64_t)read_le32(p + 4) << 32);
 }
 
+/* Comprueba que [offset, offset + length) quepa dentro de totalSize sin overflow. */
 static int range_in_bounds(uint64_t offset, uint64_t length, uint64_t totalSize) {
     return offset <= totalSize && length <= totalSize - offset;
 }
 
+/* Resuelve dimensiones de bloque y bytes por bloque para formatos KTX2 soportados. */
 int ktx2_get_format_info(uint32_t vkFormat, Ktx2FormatInfo *outInfo) {
     if (!outInfo) return 0;
 
@@ -59,6 +63,7 @@ int ktx2_get_format_info(uint32_t vkFormat, Ktx2FormatInfo *outInfo) {
     return 1;
 }
 
+/* Calcula el máximo de niveles mip posibles para una textura 2D (width x height). */
 uint32_t ktx2_calc_mip_levels(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0) return 0;
     uint32_t maxDim = (width > height) ? width : height;
@@ -70,6 +75,7 @@ uint32_t ktx2_calc_mip_levels(uint32_t width, uint32_t height) {
     return levels;
 }
 
+/* Calcula el tamaño en bytes de un nivel mip redondeando a bloques completos. */
 int ktx2_calc_level_size(const Ktx2FormatInfo *fmt, uint32_t width, uint32_t height, uint64_t *outBytes) {
     if (!fmt || !outBytes || width == 0 || height == 0 ||
         fmt->blockWidth == 0 || fmt->blockHeight == 0 || fmt->blockBytes == 0) {
@@ -90,11 +96,13 @@ int ktx2_calc_level_size(const Ktx2FormatInfo *fmt, uint32_t width, uint32_t hei
     return 1;
 }
 
+/* Valida que una sección opcional (DFD/KVD/SGD) no solape la tabla ni exceda el archivo. */
 static int validate_optional_section(uint64_t offset, uint64_t length, uint64_t tableEnd, uint64_t fileSize) {
     if (length == 0) return 1;
     return offset >= tableEnd && range_in_bounds(offset, length, fileSize);
 }
 
+/* Recorre la tabla de niveles mip validando tamaños esperados y rangos en archivo. */
 static int parse_and_validate_levels(const uint8_t *data, uint64_t fileSize, uint64_t tableEnd,
                                      const Ktx2FormatInfo *fmt, Ktx2Texture *outTex) {
     uint32_t mipW = outTex->pixelWidth;
@@ -190,6 +198,7 @@ int ktx2_parse_memory(const uint8_t *data, size_t size, Ktx2Texture *outTex) {
     return 1;
 }
 
+/* Calcula offsets alineados a KTX2_STAGING_ALIGNMENT para subir todos los mips juntos. */
 int ktx2_compute_packed_offsets(const Ktx2Texture *tex, size_t outOffsets[KTX2_MAX_LEVELS], size_t *outTotalSize) {
     if (!tex || !outOffsets || !outTotalSize) return 0;
     if (tex->levelCount == 0 || tex->levelCount > KTX2_MAX_LEVELS) return 0;
@@ -211,6 +220,7 @@ int ktx2_compute_packed_offsets(const Ktx2Texture *tex, size_t outOffsets[KTX2_M
     return 1;
 }
 
+/* Abre un archivo regular KTX2 con mmap de solo lectura y hint secuencial. */
 int ktx2_mmap_open(const char *path, Ktx2MappedFile *outFile) {
     if (!path || !outFile) return 0;
     memset(outFile, 0, sizeof(*outFile));
@@ -240,6 +250,7 @@ int ktx2_mmap_open(const char *path, Ktx2MappedFile *outFile) {
     return 1;
 }
 
+/* Libera el mapeo mmap de un archivo KTX2 y limpia su descriptor. */
 void ktx2_mmap_close(Ktx2MappedFile *file) {
     if (!file) return;
     if (file->isMapped && file->data && file->size > 0) {

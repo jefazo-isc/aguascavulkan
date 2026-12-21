@@ -235,6 +235,10 @@ int init_vulkan_instance_and_device(VulkanEngine *eng, SDL_Window *window) {
     if (supportedFeatures.samplerAnisotropy == VK_TRUE) {
         deviceFeatures.samplerAnisotropy = VK_TRUE;
     }
+    if (supportedFeatures.textureCompressionBC == VK_TRUE) {
+        deviceFeatures.textureCompressionBC = VK_TRUE;
+    }
+    eng->textureCompressionBCEnabled = (deviceFeatures.textureCompressionBC == VK_TRUE) ? 1 : 0;
 
     const char *deviceExtensions[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
     VkDeviceCreateInfo deviceCreateInfo = {0};
