@@ -18,6 +18,8 @@ if TOOLS_DIR not in sys.path:
 
 from gltf_writer import (
     CHUNK_SIZE,
+    GLB_CHUNK_BIN,
+    GLB_CHUNK_JSON,
     GLB_MAGIC,
     KHR_QUANT_EXT,
     VERTEX_DISK_DTYPE,
@@ -41,21 +43,52 @@ def _read_prim_to_disk_array(f, bin_offset, gltf_json, prim):
     accessors = gltf_json["accessors"]
     bvs = gltf_json["bufferViews"]
 
-    def _load_attr(key, dtype, shape_tail):
+    def _load_attr(key, dtype, shape_tail, expected_ctype, expected_type, expected_norm):
         acc = accessors[attrs[key]]
+        if (
+            acc.get("componentType") != expected_ctype
+            or acc.get("type") != expected_type
+            or bool(acc.get("normalized", False)) != expected_norm
+        ):
+            raise ValueError(
+                f"Atributo {key} no cumple el formato v2 cuantizado: "
+                f"componentType={acc.get('componentType')}, type={acc.get('type')}, "
+                f"normalized={acc.get('normalized', False)}"
+            )
         bv = bvs[acc["bufferView"]]
         off = bin_offset + bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
         count = acc["count"]
+        elem_comps = int(np.prod(shape_tail or (1,)))
+        item_dt = np.dtype(dtype)
+        elem_bytes = elem_comps * item_dt.itemsize
+        stride = bv.get("byteStride", 0) or elem_bytes
+        if stride < elem_bytes:
+            raise ValueError(f"byteStride inválido ({stride} < {elem_bytes}) para {key}")
         f.seek(off)
-        raw = np.fromfile(f, dtype=dtype, count=count * int(np.prod(shape_tail or (1,))))
+        if stride == elem_bytes:
+            raw = np.fromfile(f, dtype=item_dt, count=count * elem_comps)
+        else:
+            total_span = (count - 1) * stride + elem_bytes if count > 0 else 0
+            buf = f.read(total_span)
+            if len(buf) < total_span:
+                raise ValueError(f"bufferView truncado leyendo {key}")
+            strided = np.lib.stride_tricks.as_strided(
+                np.frombuffer(buf, dtype=np.uint8),
+                shape=(count, elem_bytes),
+                strides=(stride, 1),
+            )
+            raw = np.frombuffer(np.ascontiguousarray(strided).tobytes(), dtype=item_dt)
         return raw.reshape((count,) + shape_tail) if shape_tail else raw
 
-    pos = _load_attr("POSITION", "<f4", (3,))
-    nrm = _load_attr("NORMAL", "i1", (3,))
-    uv = _load_attr("TEXCOORD_0", "<u2", (2,))
-    col = _load_attr("COLOR_0", "u1", (4,))
-    em = _load_attr("_EMISSION", "<f4", ())
-    mat = _load_attr("_MAT_ID", "u1", ())
+    pos = _load_attr("POSITION", "<f4", (3,), 5126, "VEC3", False)
+    nrm = _load_attr("NORMAL", "i1", (3,), 5120, "VEC3", True)
+    uv = _load_attr("TEXCOORD_0", "<u2", (2,), 5123, "VEC2", True)
+    col = _load_attr("COLOR_0", "u1", (4,), 5121, "VEC4", True)
+    em = _load_attr("_EMISSION", "<f4", (), 5126, "SCALAR", False)
+    mat = _load_attr("_MAT_ID", "u1", (), 5121, "SCALAR", False)
+
+    if not (len(pos) == len(nrm) == len(uv) == len(col) == len(em) == len(mat)):
+        raise ValueError("Conteos de atributos inconsistentes en primitiva GLB v2.")
 
     arr = np.empty(len(pos), dtype=VERTEX_DISK_DTYPE)
     arr["pos"] = pos
@@ -67,11 +100,34 @@ def _read_prim_to_disk_array(f, bin_offset, gltf_json, prim):
 
     if "indices" in prim:
         i_acc = accessors[prim["indices"]]
+        if i_acc.get("componentType") not in (5123, 5125) or i_acc.get("type") != "SCALAR":
+            raise ValueError(
+                f"Índices inválidos en GLB v2: componentType={i_acc.get('componentType')}, type={i_acc.get('type')}"
+            )
         i_bv = bvs[i_acc["bufferView"]]
         i_off = bin_offset + i_bv.get("byteOffset", 0) + i_acc.get("byteOffset", 0)
         i_dtype = "<u2" if i_acc["componentType"] == 5123 else "<u4"
+        i_item_bytes = np.dtype(i_dtype).itemsize
+        i_stride = i_bv.get("byteStride", 0) or i_item_bytes
+        if i_stride < i_item_bytes:
+            raise ValueError(f"byteStride inválido ({i_stride} < {i_item_bytes}) para índices")
         f.seek(i_off)
-        indices = np.fromfile(f, dtype=i_dtype, count=i_acc["count"])
+        if i_stride == i_item_bytes:
+            indices = np.fromfile(f, dtype=i_dtype, count=i_acc["count"])
+        else:
+            count = i_acc["count"]
+            total_span = (count - 1) * i_stride + i_item_bytes if count > 0 else 0
+            buf = f.read(total_span)
+            if len(buf) < total_span:
+                raise ValueError("bufferView truncado leyendo índices")
+            strided = np.lib.stride_tricks.as_strided(
+                np.frombuffer(buf, dtype=np.uint8),
+                shape=(count, i_item_bytes),
+                strides=(i_stride, 1),
+            )
+            indices = np.frombuffer(np.ascontiguousarray(strided).tobytes(), dtype=i_dtype)
+        if len(indices) > 0 and int(indices.max()) >= len(pos):
+            raise ValueError(f"Índice fuera de rango en GLB v2: {int(indices.max())} >= {len(pos)}")
     else:
         indices = np.arange(len(pos), dtype="<u4")
 
@@ -97,7 +153,10 @@ def main():
         if magic != GLB_MAGIC or version != 2:
             print(f"Error: {glb_in} no es un GLB v2 válido.")
             sys.exit(1)
-        chunk0_len, _ = struct.unpack("<II", f.read(8))
+        chunk0_len, chunk0_type = struct.unpack("<II", f.read(8))
+        if chunk0_type != GLB_CHUNK_JSON:
+            print(f"Error: chunk 0 de {glb_in} no es JSON.")
+            sys.exit(1)
         gltf_json = json.loads(f.read(chunk0_len).decode("utf-8"))
         if KHR_QUANT_EXT not in gltf_json.get("extensionsRequired", []):
             print(
@@ -105,7 +164,14 @@ def main():
                 "Regenera primero con tools/generate_sector.py."
             )
             sys.exit(1)
-        f.read(8)  # chunk1 header
+        chunk1_hdr = f.read(8)
+        if len(chunk1_hdr) != 8:
+            print(f"Error: chunk BIN faltante en {glb_in}.")
+            sys.exit(1)
+        _, chunk1_type = struct.unpack("<II", chunk1_hdr)
+        if chunk1_type != GLB_CHUNK_BIN:
+            print(f"Error: chunk 1 de {glb_in} no es BIN.")
+            sys.exit(1)
         bin_offset = f.tell()
 
         prims = gltf_json["meshes"][0]["primitives"]

@@ -1128,6 +1128,126 @@ static void test_sector_glb_v2_and_legacy_rejection(void) {
         }
         remove(mixedPath);
     }
+
+    /* Rechazar POSITION normalized, accessor sparse, y vértice NaN dentro de min/max finitos */
+    {
+        uint8_t bin[128] = {0};
+        uint16_t idx[3] = {0, 1, 2};
+        memcpy(bin + 72, idx, sizeof(idx));
+        memset(bin + 68, MAT_TERRAIN, 3);
+
+        const char *normPosPath = "build/test_norm_pos.glb";
+        const char *normPosJson =
+            "{\"asset\":{\"version\":\"2.0\"},"
+            "\"extensionsRequired\":[\"KHR_mesh_quantization\"],"
+            "\"meshes\":[{\"primitives\":[{\"attributes\":"
+            "{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2,\"COLOR_0\":3,\"_EMISSION\":4,\"_MAT_ID\":5},"
+            "\"indices\":6,\"mode\":4}]}],"
+            "\"accessors\":["
+            "{\"bufferView\":0,\"componentType\":5126,\"normalized\":true,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,1]},"
+            "{\"bufferView\":1,\"componentType\":5120,\"normalized\":true,\"count\":3,\"type\":\"VEC3\"},"
+            "{\"bufferView\":2,\"componentType\":5123,\"normalized\":true,\"count\":3,\"type\":\"VEC2\"},"
+            "{\"bufferView\":3,\"componentType\":5121,\"normalized\":true,\"count\":3,\"type\":\"VEC4\"},"
+            "{\"bufferView\":4,\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":5,\"componentType\":5121,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":6,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}"
+            "],"
+            "\"bufferViews\":["
+            "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},"
+            "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":9},"
+            "{\"buffer\":0,\"byteOffset\":48,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":60,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":76,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":68,\"byteLength\":3},"
+            "{\"buffer\":0,\"byteOffset\":72,\"byteLength\":6}"
+            "],\"buffers\":[{\"byteLength\":128}]}";
+        ASSERT_TRUE(write_synthetic_glb(normPosPath, normPosJson, bin, sizeof(bin)) == 1,
+                    "Wrote synthetic normalized-POSITION GLB");
+        ASSERT_TRUE(sector_system_read_glb(normPosPath) == NULL,
+                    "sector_system_read_glb rejects normalized POSITION");
+        remove(normPosPath);
+
+        const char *nanPosPath = "build/test_nan_pos.glb";
+        uint8_t nanBin[128] = {0};
+        float nanVal = NAN;
+        memcpy(nanBin, &nanVal, sizeof(float));
+        memcpy(nanBin + 72, idx, sizeof(idx));
+        memset(nanBin + 68, MAT_TERRAIN, 3);
+        const char *validJson =
+            "{\"asset\":{\"version\":\"2.0\"},"
+            "\"extensionsRequired\":[\"KHR_mesh_quantization\"],"
+            "\"meshes\":[{\"primitives\":[{\"attributes\":"
+            "{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2,\"COLOR_0\":3,\"_EMISSION\":4,\"_MAT_ID\":5},"
+            "\"indices\":6,\"mode\":4}]}],"
+            "\"accessors\":["
+            "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,1]},"
+            "{\"bufferView\":1,\"componentType\":5120,\"normalized\":true,\"count\":3,\"type\":\"VEC3\"},"
+            "{\"bufferView\":2,\"componentType\":5123,\"normalized\":true,\"count\":3,\"type\":\"VEC2\"},"
+            "{\"bufferView\":3,\"componentType\":5121,\"normalized\":true,\"count\":3,\"type\":\"VEC4\"},"
+            "{\"bufferView\":4,\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":5,\"componentType\":5121,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":6,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}"
+            "],"
+            "\"bufferViews\":["
+            "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},"
+            "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":9},"
+            "{\"buffer\":0,\"byteOffset\":48,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":60,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":76,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":68,\"byteLength\":3},"
+            "{\"buffer\":0,\"byteOffset\":72,\"byteLength\":6}"
+            "],\"buffers\":[{\"byteLength\":128}]}";
+        ASSERT_TRUE(write_synthetic_glb(nanPosPath, validJson, nanBin, sizeof(nanBin)) == 1,
+                    "Wrote synthetic NaN-POSITION GLB");
+        ASSERT_TRUE(sector_system_read_glb(nanPosPath) == NULL,
+                    "sector_system_read_glb rejects NaN POSITION inside finite min/max");
+        remove(nanPosPath);
+
+        /* gltf_load: TEXCOORD_1/COLOR_1 no sobrescriben TEXCOORD_0/COLOR_0 y COLOR_0 VEC3 conserva alpha=1.0 */
+        const char *attrIdxPath = "build/test_gltf_attr_idx.glb";
+        uint8_t aBin[128] = {0};
+        uint16_t uv0[6] = { 16384, 32768, 16384, 32768, 16384, 32768 };
+        uint16_t uv1[6] = { 0, 0, 0, 0, 0, 0 };
+        uint8_t col0[9] = { 255, 128, 0, 255, 128, 0, 255, 128, 0 };
+        uint8_t col1[12] = { 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0 };
+        memcpy(aBin + 36, uv0, sizeof(uv0));
+        memcpy(aBin + 48, uv1, sizeof(uv1));
+        memcpy(aBin + 60, col0, sizeof(col0));
+        memcpy(aBin + 72, col1, sizeof(col1));
+        const char *attrIdxJson =
+            "{\"asset\":{\"version\":\"2.0\"},"
+            "\"extensionsRequired\":[\"KHR_mesh_quantization\"],"
+            "\"meshes\":[{\"primitives\":[{\"attributes\":"
+            "{\"POSITION\":0,\"TEXCOORD_0\":1,\"TEXCOORD_1\":2,\"COLOR_0\":3,\"COLOR_1\":4},"
+            "\"mode\":4}]}],"
+            "\"accessors\":["
+            "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[0,0,0]},"
+            "{\"bufferView\":1,\"componentType\":5123,\"normalized\":true,\"count\":3,\"type\":\"VEC2\"},"
+            "{\"bufferView\":2,\"componentType\":5123,\"normalized\":true,\"count\":3,\"type\":\"VEC2\"},"
+            "{\"bufferView\":3,\"componentType\":5121,\"normalized\":true,\"count\":3,\"type\":\"VEC3\"},"
+            "{\"bufferView\":4,\"componentType\":5121,\"normalized\":true,\"count\":3,\"type\":\"VEC4\"}"
+            "],"
+            "\"bufferViews\":["
+            "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},"
+            "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":48,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":60,\"byteLength\":9},"
+            "{\"buffer\":0,\"byteOffset\":72,\"byteLength\":12}"
+            "],\"buffers\":[{\"byteLength\":128}]}";
+        ASSERT_TRUE(write_synthetic_glb(attrIdxPath, attrIdxJson, aBin, sizeof(aBin)) == 1,
+                    "Wrote synthetic TEXCOORD_1/COLOR_1 GLB");
+        Mesh *am = gltf_load(attrIdxPath);
+        ASSERT_TRUE(am != NULL && am->vertexCount == 3, "gltf_load reads TEXCOORD_1/COLOR_1 GLB");
+        if (am) {
+            ASSERT_TRUE(am->vertices[0].u == 16384 && am->vertices[0].v == 32768,
+                        "gltf_load preserves TEXCOORD_0 over TEXCOORD_1");
+            ASSERT_TRUE(am->vertices[0].r == 255 && am->vertices[0].g == 128 &&
+                        am->vertices[0].b == 0 && am->vertices[0].a == 255,
+                        "gltf_load preserves COLOR_0 VEC3 with alpha=255 over COLOR_1");
+            obj_free(am);
+        }
+        remove(attrIdxPath);
+    }
 }
 
 int main(void) {

@@ -196,7 +196,7 @@ static int has_required_extension(const cgltf_data *data, const char *extName) {
 }
 
 static int accessor_range_valid(const cgltf_accessor *acc, size_t elemBytes) {
-    if (!acc || !acc->buffer_view || acc->count == 0) return 0;
+    if (!acc || acc->is_sparse || !acc->buffer_view || acc->count == 0) return 0;
     const uint8_t *bvData = cgltf_buffer_view_data(acc->buffer_view);
     if (!bvData) return 0;
     if (acc->offset > acc->buffer_view->size) return 0;
@@ -256,8 +256,8 @@ static int extract_sector_prim_desc(const cgltf_primitive *prim, const char *fil
     }
 
     if (out->pos->type != cgltf_type_vec3 || out->pos->component_type != cgltf_component_type_r_32f ||
-        !out->pos->has_min || !out->pos->has_max) {
-        fprintf(stderr, "[SectorSystem] Error: POSITION inválida o sin min/max en %s (prim %zu)\n",
+        out->pos->normalized || !out->pos->has_min || !out->pos->has_max) {
+        fprintf(stderr, "[SectorSystem] Error: POSITION inválida, normalizada o sin min/max en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
@@ -279,8 +279,9 @@ static int extract_sector_prim_desc(const cgltf_primitive *prim, const char *fil
                 filepath, primIdx);
         return 0;
     }
-    if (out->em->type != cgltf_type_scalar || out->em->component_type != cgltf_component_type_r_32f) {
-        fprintf(stderr, "[SectorSystem] Error: _EMISSION debe ser SCALAR FLOAT en %s (prim %zu)\n",
+    if (out->em->type != cgltf_type_scalar || out->em->component_type != cgltf_component_type_r_32f ||
+        out->em->normalized) {
+        fprintf(stderr, "[SectorSystem] Error: _EMISSION debe ser SCALAR FLOAT sin normalizar en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
@@ -290,10 +291,10 @@ static int extract_sector_prim_desc(const cgltf_primitive *prim, const char *fil
                 filepath, primIdx);
         return 0;
     }
-    if (out->indices->type != cgltf_type_scalar || out->indices->count == 0 ||
+    if (out->indices->type != cgltf_type_scalar || out->indices->count == 0 || out->indices->normalized ||
         (out->indices->component_type != cgltf_component_type_r_16u &&
          out->indices->component_type != cgltf_component_type_r_32u)) {
-        fprintf(stderr, "[SectorSystem] Error: indices inválidos (se requiere uint16/uint32) en %s (prim %zu)\n",
+        fprintf(stderr, "[SectorSystem] Error: indices inválidos (se requiere uint16/uint32 sin normalizar) en %s (prim %zu)\n",
                 filepath, primIdx);
         return 0;
     }
@@ -350,6 +351,11 @@ static int decode_prim_vertices(const SectorPrimDesc *desc, Vertex *dst,
     for (cgltf_size i = 0; i < vcount; i++) {
         float pos[3];
         memcpy(pos, posBase + i * posStride, 12);
+        if (!isfinite(pos[0]) || !isfinite(pos[1]) || !isfinite(pos[2])) {
+            fprintf(stderr, "[SectorSystem] Error: POSITION no finita en %s (prim %zu, vert %zu)\n",
+                    filepath, primIdx, (size_t)i);
+            return 0;
+        }
         int8_t nrm[3];
         memcpy(nrm, normBase + i * normStride, 3);
         uint16_t uv[2];
@@ -358,6 +364,11 @@ static int decode_prim_vertices(const SectorPrimDesc *desc, Vertex *dst,
         memcpy(col, colBase + i * colStride, 4);
         float em;
         memcpy(&em, emBase + i * emStride, 4);
+        if (!isfinite(em)) {
+            fprintf(stderr, "[SectorSystem] Error: _EMISSION no finita en %s (prim %zu, vert %zu)\n",
+                    filepath, primIdx, (size_t)i);
+            return 0;
+        }
         uint8_t matId = matBase[i * matStride];
         if (matId >= MAT_ID_COUNT) {
             fprintf(stderr, "[SectorSystem] Error: _MAT_ID=%u fuera de rango en %s (prim %zu)\n",
@@ -521,6 +532,10 @@ SectorStagedData* sector_system_read_glb(const char *filepath) {
         return NULL;
     }
 
+    if (u16Bytes > SIZE_MAX - 3u) {
+        cgltf_free(data);
+        return NULL;
+    }
     size_t u32BaseByteOffset = (u16Bytes + 3u) & ~(size_t)3u;
     if (u32Bytes > SIZE_MAX - u32BaseByteOffset || u32BaseByteOffset > (size_t)UINT32_MAX) {
         cgltf_free(data);

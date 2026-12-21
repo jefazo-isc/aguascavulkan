@@ -407,10 +407,6 @@ def export_glb_and_chunks(output_glb, output_chunks, mesh_builder, traffic_metad
         mesh_builder.clear()
         raw_vert_count = len(sorted_arr)
 
-    old_to_sorted = None
-    if traffic_metadata:
-        old_to_sorted = np.full(valid_verts, -1, dtype=np.int64)
-        old_to_sorted[sort_vert] = np.arange(raw_vert_count, dtype=np.int64)
     del sort_vert
 
     unique_keys, chunk_tri_starts, chunk_tri_counts = np.unique(
@@ -419,7 +415,6 @@ def export_glb_and_chunks(output_glb, output_chunks, mesh_builder, traffic_metad
 
     primitives = []
     chunk_meta = []
-    sorted_to_unique = np.full(raw_vert_count, -1, dtype=np.int64) if traffic_metadata else None
 
     v_offset_acc = 0
     idx_offset_acc = 0
@@ -435,14 +430,11 @@ def export_glb_and_chunks(output_glb, output_chunks, mesh_builder, traffic_metad
         cx = int(ckey >> 32)
         cz = int(np.uint32(ckey & 0xFFFFFFFF).view(np.int32))
 
-        u_verts, c_indices, idx_ctype, inverse = deduplicate_chunk(sorted_arr[v_start:v_end])
+        u_verts, c_indices, idx_ctype, _ = deduplicate_chunk(sorted_arr[v_start:v_end])
         if idx_ctype == 5123:
             u16_chunks += 1
         else:
             u32_chunks += 1
-
-        if sorted_to_unique is not None:
-            sorted_to_unique[v_start:v_end] = v_offset_acc + inverse
 
         sub_pos = u_verts["pos"]
         min_x = float(sub_pos[:, 0].min())
@@ -469,19 +461,16 @@ def export_glb_and_chunks(output_glb, output_chunks, mesh_builder, traffic_metad
 
     del sorted_arr
 
-    if traffic_metadata and old_to_sorted is not None and sorted_to_unique is not None:
-        remapped = 0
+    if traffic_metadata:
+        # Tras np.unique por chunk, las 6 entradas de cada lente ya no son contiguas en el VBO.
+        # Resetear start/count a 0 para que traffic_system.c construya quads procedurales exactos.
+        reset_count = 0
         for meta in traffic_metadata:
             for _, lens in meta.get("lenses", {}).items():
-                old_start = lens["start"]
-                if 0 <= old_start < valid_verts:
-                    s_idx = int(old_to_sorted[old_start])
-                    if s_idx >= 0:
-                        u_idx = int(sorted_to_unique[s_idx])
-                        if u_idx >= 0:
-                            lens["start"] = u_idx
-                            remapped += 1
-        print(f"[Chunks] Reubicados {remapped} lentes de semáforos al índice único deduplicado.")
+                lens["start"] = 0
+                lens["count"] = 0
+                reset_count += 1
+        print(f"[Chunks] {reset_count} lentes de semáforos marcados para quads procedurales (geometría deduplicada).")
 
     if output_chunks:
         os.makedirs(os.path.dirname(os.path.abspath(output_chunks)) or ".", exist_ok=True)

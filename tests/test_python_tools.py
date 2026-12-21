@@ -379,6 +379,80 @@ class TestToolFixes(unittest.TestCase):
             coords = {tuple((p["extras"]["cx"], p["extras"]["cz"])) for p in prims}
             self.assertEqual(coords, {(0, 0), (1, -1)})
 
+    def test_export_glb_resets_traffic_lens_indices_after_dedup(self):
+        mb = gltf_writer.FastMeshBuilder()
+        s = int(material_ids.MatId.STREET)
+        mb.add_vertices([
+            ((0.0, 0.0, 0.0), (0, 1, 0), (0, 0), (1, 0, 0, 1), 0.0, s),
+            ((1.0, 0.0, 0.0), (0, 1, 0), (1, 0), (1, 0, 0, 1), 0.0, s),
+            ((0.0, 1.0, 0.0), (0, 1, 0), (0, 1), (1, 0, 0, 1), 0.0, s),
+            ((0.0, 0.0, 0.0), (0, 1, 0), (0, 0), (1, 0, 0, 1), 0.0, s),
+            ((0.0, 1.0, 0.0), (0, 1, 0), (0, 1), (1, 0, 0, 1), 0.0, s),
+            ((1.0, 1.0, 0.0), (0, 1, 0), (1, 1), (1, 0, 0, 1), 0.0, s),
+        ])
+        meta = [{"id": 1, "lenses": {"red": {"start": 0, "count": 6}}}]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with contextlib.redirect_stdout(io.StringIO()):
+                gltf_writer.export_glb_and_chunks(
+                    os.path.join(tmpdir, "t.glb"),
+                    None,
+                    mb,
+                    traffic_metadata=meta,
+                )
+        self.assertEqual(meta[0]["lenses"]["red"], {"start": 0, "count": 0})
+
+    def test_split_glb_reader_handles_bytestride_and_validates(self):
+        import split_glb_to_sectors
+        import numpy as np
+        # 3 vértices intercalados con stride = 32 B (28 B útiles + 4 B pad)
+        interleaved = np.zeros(3, dtype=[
+            ("pos", "<f4", 3), ("norm", "i1", 3), ("pad0", "u1"),
+            ("uv", "<u2", 2), ("col", "u1", 4), ("em", "<f4"), ("mat", "u1"), ("pad1", "u1", 3),
+        ])
+        interleaved["pos"] = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        interleaved["norm"] = [(0, 127, 0)] * 3
+        interleaved["col"] = [(255, 128, 0, 255)] * 3
+        interleaved["mat"] = int(material_ids.MatId.STREET)
+        idx = np.array([0, 1, 2], dtype="<u2")
+        buf = interleaved.tobytes() + idx.tobytes()
+        gltf_json = {
+            "accessors": [
+                {"bufferView": 0, "byteOffset": 0, "componentType": 5126, "type": "VEC3", "count": 3},
+                {"bufferView": 0, "byteOffset": 12, "componentType": 5120, "type": "VEC3", "normalized": True, "count": 3},
+                {"bufferView": 0, "byteOffset": 16, "componentType": 5123, "type": "VEC2", "normalized": True, "count": 3},
+                {"bufferView": 0, "byteOffset": 20, "componentType": 5121, "type": "VEC4", "normalized": True, "count": 3},
+                {"bufferView": 0, "byteOffset": 24, "componentType": 5126, "type": "SCALAR", "count": 3},
+                {"bufferView": 0, "byteOffset": 28, "componentType": 5121, "type": "SCALAR", "count": 3},
+                {"bufferView": 1, "byteOffset": 0, "componentType": 5123, "type": "SCALAR", "count": 3},
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 96, "byteStride": 32},
+                {"buffer": 0, "byteOffset": 96, "byteLength": 6},
+            ],
+        }
+        prim = {
+            "attributes": {
+                "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2,
+                "COLOR_0": 3, "_EMISSION": 4, "_MAT_ID": 5,
+            },
+            "indices": 6,
+            "extras": {"cx": -2, "cz": 4},
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            glb_tmp = os.path.join(tmpdir, "interleaved.bin")
+            with open(glb_tmp, "wb") as wf:
+                wf.write(buf)
+            with open(glb_tmp, "rb") as rf:
+                cx, cz, arr, out_idx = split_glb_to_sectors._read_prim_to_disk_array(rf, 0, gltf_json, prim)
+                self.assertEqual((cx, cz), (-2, 4))
+                self.assertEqual(arr["pos"][1].tolist(), [1.0, 0.0, 0.0])
+                self.assertEqual(arr["mat_id"].tolist(), [int(material_ids.MatId.STREET)] * 3)
+                self.assertEqual(out_idx.tolist(), [0, 1, 2])
+                # Rechazar índice uint8 inválido
+                gltf_json["accessors"][6]["componentType"] = 5121
+                with self.assertRaises(ValueError):
+                    split_glb_to_sectors._read_prim_to_disk_array(rf, 0, gltf_json, prim)
+
     def test_material_ids_mirror_c_header(self):
         import re
         hdr_path = os.path.join(ROOT, "include", "material_ids.h")
