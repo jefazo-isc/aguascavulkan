@@ -8,19 +8,21 @@ tools/bridge_generator.py - Generador procedural 3D de Puentes Peatonales y Civi
 import math
 try:
     from procedural_props import make_cylinder, make_box, make_railing_3d
+    from material_ids import MatId
 except ImportError:
     from tools.procedural_props import make_cylinder, make_box, make_railing_3d
+    from tools.material_ids import MatId
 
-# Materiales y colores (sincronizados con fragment.frag)
-# matID 0.95 = Nivel de calle / asfalto y concreto vial
-# matID 0.95 con color oscuro = asfalto
-# matID 0.95 con color claro  = concreto
-ASPHALT_BRIDGE_COL = (0.24, 0.24, 0.26, 0.95)
-CONCRETE_PIER_COL  = (0.68, 0.67, 0.65, 0.95)
-BARRIER_CONCRETE_COL = (0.75, 0.74, 0.72, 0.95)
-STEEL_STRUCTURE_COL = (0.22, 0.24, 0.28, 0.95)
-PEDESTRIAN_FLOOR_COL = (0.70, 0.69, 0.67, 0.95)
-RAILING_COL         = (0.88, 0.88, 0.90, 0.95)
+# Materiales y colores (sincronizados con fragment.frag vía MatId explícito y alpha=1.0)
+MAT_STREET = int(MatId.STREET)
+MAT_TERRAIN = int(MatId.TERRAIN)
+
+ASPHALT_BRIDGE_COL = (0.24, 0.24, 0.26, 1.0)
+CONCRETE_PIER_COL  = (0.68, 0.67, 0.65, 1.0)
+BARRIER_CONCRETE_COL = (0.75, 0.74, 0.72, 1.0)
+STEEL_STRUCTURE_COL = (0.22, 0.24, 0.28, 1.0)
+PEDESTRIAN_FLOOR_COL = (0.70, 0.69, 0.67, 1.0)
+RAILING_COL         = (0.88, 0.88, 0.90, 1.0)
 
 def make_civil_bridge_3d(pts_m, road_w=9.0, clearance_h=5.8, mesh_grid=None, min_x=-1e9, max_x=1e9, min_z=-1e9, max_z=1e9):
     """
@@ -101,29 +103,29 @@ def make_civil_bridge_3d(pts_m, road_w=9.0, clearance_h=5.8, mesh_grid=None, min
         q3 = (p1[0] - half_w * px_norm, y1, p1[1] - half_w * pz_norm)
 
         # Superficie de rodamiento superior (Asfalto)
-        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q1, norm_up, (1, 0), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q3, norm_up, (0, 1), ASPHALT_BRIDGE_COL, 0.0))
+        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q1, norm_up, (1, 0), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q3, norm_up, (0, 1), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
 
         # Señalización vial central sobre viaducto/puente (+0.025m sobre asfalto)
         if road_w >= 7.0:
             hw_str = 0.09
             br_stripe_y0 = y0 + 0.025
             br_stripe_y1 = y1 + 0.025
-            col_br_yellow = (0.92, 0.82, 0.12, 0.95)
+            col_br_yellow = (0.92, 0.82, 0.12, 1.0)
             bsq0 = (p0[0] - hw_str * px_norm, br_stripe_y0, p0[1] - hw_str * pz_norm)
             bsq1 = (p0[0] + hw_str * px_norm, br_stripe_y0, p0[1] + hw_str * pz_norm)
             bsq2 = (p1[0] + hw_str * px_norm, br_stripe_y1, p1[1] + hw_str * pz_norm)
             bsq3 = (p1[0] - hw_str * px_norm, br_stripe_y1, p1[1] - hw_str * pz_norm)
-            verts.append((bsq0, norm_up, (0, 0), col_br_yellow, 0.0))
-            verts.append((bsq1, norm_up, (1, 0), col_br_yellow, 0.0))
-            verts.append((bsq2, norm_up, (1, 1), col_br_yellow, 0.0))
-            verts.append((bsq0, norm_up, (0, 0), col_br_yellow, 0.0))
-            verts.append((bsq2, norm_up, (1, 1), col_br_yellow, 0.0))
-            verts.append((bsq3, norm_up, (0, 1), col_br_yellow, 0.0))
+            verts.append((bsq0, norm_up, (0, 0), col_br_yellow, 0.0, MAT_STREET))
+            verts.append((bsq1, norm_up, (1, 0), col_br_yellow, 0.0, MAT_STREET))
+            verts.append((bsq2, norm_up, (1, 1), col_br_yellow, 0.0, MAT_STREET))
+            verts.append((bsq0, norm_up, (0, 0), col_br_yellow, 0.0, MAT_STREET))
+            verts.append((bsq2, norm_up, (1, 1), col_br_yellow, 0.0, MAT_STREET))
+            verts.append((bsq3, norm_up, (0, 1), col_br_yellow, 0.0, MAT_STREET))
 
         # Fondo inferior del tablero (Concreto)
         bq0 = (q0[0], max(mesh_grid.get_mesh_height(q0[0], q0[2]) if mesh_grid else y0-deck_thickness, y0 - deck_thickness), q0[2])
@@ -131,12 +133,12 @@ def make_civil_bridge_3d(pts_m, road_w=9.0, clearance_h=5.8, mesh_grid=None, min
         bq2 = (q2[0], max(mesh_grid.get_mesh_height(q2[0], q2[2]) if mesh_grid else y1-deck_thickness, y1 - deck_thickness), q2[2])
         bq3 = (q3[0], max(mesh_grid.get_mesh_height(q3[0], q3[2]) if mesh_grid else y1-deck_thickness, y1 - deck_thickness), q3[2])
 
-        verts.append((bq0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq1, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq3, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
+        verts.append((bq0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq1, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq3, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
         # Vigas longitudinales de soporte estructural (Girders) para darle cuerpo y profundidad
         beam_w = 0.55
@@ -145,25 +147,25 @@ def make_civil_bridge_3d(pts_m, road_w=9.0, clearance_h=5.8, mesh_grid=None, min
         center_y1 = (y1 - deck_thickness) - beam_drop
         c_mid0 = (p0[0], center_y0, p0[1])
         c_mid1 = (p1[0], center_y1, p1[1])
-        verts.extend(make_box((p0[0]+p1[0])*0.5, (center_y0+center_y1)*0.5, (p0[1]+p1[1])*0.5, road_w * 0.70, beam_drop, seg_len, color=CONCRETE_PIER_COL))
+        verts.extend(make_box((p0[0]+p1[0])*0.5, (center_y0+center_y1)*0.5, (p0[1]+p1[1])*0.5, road_w * 0.70, beam_drop, seg_len, color=CONCRETE_PIER_COL, mat_id=MAT_STREET))
 
         # Costados verticales del tablero
         norm_r = (px_norm, 0.0, pz_norm)
         norm_l = (-px_norm, 0.0, -pz_norm)
         # Costado derecho
-        verts.append((q1, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq1, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq2, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((q1, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq2, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((q2, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0))
+        verts.append((q1, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq1, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((q1, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_r, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
         # Costado izquierdo
-        verts.append((q3, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq3, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq0, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((q3, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((bq0, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0))
-        verts.append((q0, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0))
+        verts.append((q3, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq3, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq0, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((q3, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((bq0, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+        verts.append((q0, norm_l, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
         # Barreras de protección de concreto (New Jersey) en ambos bordes
         # Borde derecho
@@ -171,24 +173,24 @@ def make_civil_bridge_3d(pts_m, road_w=9.0, clearance_h=5.8, mesh_grid=None, min
         bar_r_in0  = (q1[0] - barrier_w * px_norm, y0 + barrier_h, q1[2] - barrier_w * pz_norm)
         bar_r_out1 = (q2[0], y1 + barrier_h, q2[2])
         bar_r_in1  = (q2[0] - barrier_w * px_norm, y1 + barrier_h, q2[2] - barrier_w * pz_norm)
-        verts.append((bar_r_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_r_out1, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_r_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_r_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_r_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_r_in0,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
+        verts.append((bar_r_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_r_out1, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_r_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_r_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_r_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_r_in0,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
 
         # Borde izquierdo
         bar_l_out0 = (q0[0], y0 + barrier_h, q0[2])
         bar_l_in0  = (q0[0] + barrier_w * px_norm, y0 + barrier_h, q0[2] + barrier_w * pz_norm)
         bar_l_out1 = (q3[0], y1 + barrier_h, q3[2])
         bar_l_in1  = (q3[0] + barrier_w * px_norm, y1 + barrier_h, q3[2] + barrier_w * pz_norm)
-        verts.append((bar_l_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_l_in0,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_l_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_l_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_l_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
-        verts.append((bar_l_out1, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0))
+        verts.append((bar_l_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_l_in0,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_l_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_l_out0, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_l_in1,  norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
+        verts.append((bar_l_out1, norm_up, (0, 0), BARRIER_CONCRETE_COL, 0.0, MAT_STREET))
 
         # 3. Pilas / Columnas cilíndricas de concreto reforzado hacia el terreno
         dist_since_pier += seg_len
@@ -210,13 +212,13 @@ def make_civil_bridge_3d(pts_m, road_w=9.0, clearance_h=5.8, mesh_grid=None, min
                 p_l_x = pier_x - offset_w * px_norm
                 p_l_z = pier_z - offset_w * pz_norm
 
-                verts.extend(make_cylinder(p_r_x, pier_bot_y, p_r_z, pier_r, pier_h, segments=8, color=CONCRETE_PIER_COL))
-                verts.extend(make_cylinder(p_l_x, pier_bot_y, p_l_z, pier_r, pier_h, segments=8, color=CONCRETE_PIER_COL))
+                verts.extend(make_cylinder(p_r_x, pier_bot_y, p_r_z, pier_r, pier_h, segments=8, color=CONCRETE_PIER_COL, mat_id=MAT_STREET))
+                verts.extend(make_cylinder(p_l_x, pier_bot_y, p_l_z, pier_r, pier_h, segments=8, color=CONCRETE_PIER_COL, mat_id=MAT_STREET))
                 # Viga cabezal superior que une las columnas con el tablero
-                verts.extend(make_box(pier_x, pier_top_y - 0.40, pier_z, road_w * 0.88, 0.80, 1.8, color=CONCRETE_PIER_COL))
+                verts.extend(make_box(pier_x, pier_top_y - 0.40, pier_z, road_w * 0.88, 0.80, 1.8, color=CONCRETE_PIER_COL, mat_id=MAT_STREET))
             else:
                 # Estribo de soporte bajo en el suelo (Abutment)
-                verts.extend(make_box(pier_x, (pier_top_y + pier_bot_y) * 0.5, pier_z, road_w * 0.95, max(0.4, pier_h + 0.3), 2.2, color=CONCRETE_PIER_COL))
+                verts.extend(make_box(pier_x, (pier_top_y + pier_bot_y) * 0.5, pier_z, road_w * 0.95, max(0.4, pier_h + 0.3), 2.2, color=CONCRETE_PIER_COL, mat_id=MAT_STREET))
 
     return verts
 
@@ -262,41 +264,41 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
         q3 = (p1[0] - half_w * px_norm, bridge_y, p1[1] - half_w * pz_norm)
 
         # Superficie de la pasarela
-        verts.append((q0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-        verts.append((q1, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-        verts.append((q2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-        verts.append((q0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-        verts.append((q2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-        verts.append((q3, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
+        verts.append((q0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+        verts.append((q1, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+        verts.append((q0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+        verts.append((q3, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
 
         # Viga inferior de cajón estructural (Steel Truss Girder)
         bq0 = (q0[0], bridge_y - deck_thickness, q0[2])
         bq1 = (q1[0], bridge_y - deck_thickness, q1[2])
         bq2 = (q2[0], bridge_y - deck_thickness, q2[2])
         bq3 = (q3[0], bridge_y - deck_thickness, q3[2])
-        verts.append((bq0, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq2, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq1, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq0, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq3, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq2, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0))
+        verts.append((bq0, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq1, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq0, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq3, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_down, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
 
         # Caras laterales del tablero de la pasarela
         norm_r = (px_norm, 0.0, pz_norm)
         norm_l = (-px_norm, 0.0, -pz_norm)
-        verts.append((q1, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq1, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq2, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((q1, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq2, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((q2, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0))
+        verts.append((q1, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq1, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((q1, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq2, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_r, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
 
-        verts.append((q3, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq3, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq0, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((q3, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((bq0, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0))
-        verts.append((q0, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0))
+        verts.append((q3, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq3, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq0, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((q3, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((bq0, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
+        verts.append((q0, norm_l, (0, 0), STEEL_STRUCTURE_COL, 0.0, MAT_STREET))
 
         # Barandales tubulares con orientación exacta 3D (pasamanos superior e intermedio)
         for h_bar in [railing_h, railing_h * 0.5]:
@@ -304,22 +306,22 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
             br0 = (q1[0], bridge_y + h_bar, q1[2])
             br1 = (q2[0], bridge_y + h_bar, q2[2])
             # Quad vertical delgado
-            verts.append((br0, norm_r, (0, 0), RAILING_COL, 0.0))
-            verts.append(((br0[0], br0[1]-0.08, br0[2]), norm_r, (0, 0), RAILING_COL, 0.0))
-            verts.append(((br1[0], br1[1]-0.08, br1[2]), norm_r, (0, 0), RAILING_COL, 0.0))
-            verts.append((br0, norm_r, (0, 0), RAILING_COL, 0.0))
-            verts.append(((br1[0], br1[1]-0.08, br1[2]), norm_r, (0, 0), RAILING_COL, 0.0))
-            verts.append((br1, norm_r, (0, 0), RAILING_COL, 0.0))
+            verts.append((br0, norm_r, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append(((br0[0], br0[1]-0.08, br0[2]), norm_r, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append(((br1[0], br1[1]-0.08, br1[2]), norm_r, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append((br0, norm_r, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append(((br1[0], br1[1]-0.08, br1[2]), norm_r, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append((br1, norm_r, (0, 0), RAILING_COL, 0.0, MAT_STREET))
 
             # Pasamanos izquierdo
             bl0 = (q0[0], bridge_y + h_bar, q0[2])
             bl1 = (q3[0], bridge_y + h_bar, q3[2])
-            verts.append((bl0, norm_l, (0, 0), RAILING_COL, 0.0))
-            verts.append(((bl1[0], bl1[1]-0.08, bl1[2]), norm_l, (0, 0), RAILING_COL, 0.0))
-            verts.append(((bl0[0], bl0[1]-0.08, bl0[2]), norm_l, (0, 0), RAILING_COL, 0.0))
-            verts.append((bl0, norm_l, (0, 0), RAILING_COL, 0.0))
-            verts.append((bl1, norm_l, (0, 0), RAILING_COL, 0.0))
-            verts.append(((bl1[0], bl1[1]-0.08, bl1[2]), norm_l, (0, 0), RAILING_COL, 0.0))
+            verts.append((bl0, norm_l, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append(((bl1[0], bl1[1]-0.08, bl1[2]), norm_l, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append(((bl0[0], bl0[1]-0.08, bl0[2]), norm_l, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append((bl0, norm_l, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append((bl1, norm_l, (0, 0), RAILING_COL, 0.0, MAT_STREET))
+            verts.append(((bl1[0], bl1[1]-0.08, bl1[2]), norm_l, (0, 0), RAILING_COL, 0.0, MAT_STREET))
 
         # Postes verticales del barandal a intervalos de 2 metros
         n_posts = max(2, int(seg_len / 2.0))
@@ -329,8 +331,8 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
             post_r_z = q1[2] + t_p * (q2[2] - q1[2])
             post_l_x = q0[0] + t_p * (q3[0] - q0[0])
             post_l_z = q0[2] + t_p * (q3[2] - q0[2])
-            verts.extend(make_box(post_r_x, bridge_y + railing_h * 0.5, post_r_z, 0.07, railing_h, 0.07, color=RAILING_COL))
-            verts.extend(make_box(post_l_x, bridge_y + railing_h * 0.5, post_l_z, 0.07, railing_h, 0.07, color=RAILING_COL))
+            verts.extend(make_box(post_r_x, bridge_y + railing_h * 0.5, post_r_z, 0.07, railing_h, 0.07, color=RAILING_COL, mat_id=MAT_STREET))
+            verts.extend(make_box(post_l_x, bridge_y + railing_h * 0.5, post_l_z, 0.07, railing_h, 0.07, color=RAILING_COL, mat_id=MAT_STREET))
 
     # Columnas estructurales y escaleras en ambos extremos orientadas hacia afuera del puente
     # Extremo inicio (pts[0]): sale alejándose de pts[1] -> vector = pts[0] - pts[1]
@@ -356,10 +358,10 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
 
         if h_col > 1.2:
             # Columnas cilíndricas dobles de acero
-            verts.extend(make_cylinder(px - perp_x * half_w * 0.8, bot_y, pz - perp_z * half_w * 0.8, 0.22, h_col, segments=8, color=STEEL_STRUCTURE_COL))
-            verts.extend(make_cylinder(px + perp_x * half_w * 0.8, bot_y, pz + perp_z * half_w * 0.8, 0.22, h_col, segments=8, color=STEEL_STRUCTURE_COL))
+            verts.extend(make_cylinder(px - perp_x * half_w * 0.8, bot_y, pz - perp_z * half_w * 0.8, 0.22, h_col, segments=8, color=STEEL_STRUCTURE_COL, mat_id=MAT_STREET))
+            verts.extend(make_cylinder(px + perp_x * half_w * 0.8, bot_y, pz + perp_z * half_w * 0.8, 0.22, h_col, segments=8, color=STEEL_STRUCTURE_COL, mat_id=MAT_STREET))
             # Viga cabezal de soporte transversal
-            verts.extend(make_box(px, bridge_y - deck_thickness * 0.5, pz, width * 1.1, deck_thickness, 0.5, color=STEEL_STRUCTURE_COL))
+            verts.extend(make_box(px, bridge_y - deck_thickness * 0.5, pz, width * 1.1, deck_thickness, 0.5, color=STEEL_STRUCTURE_COL, mat_id=MAT_STREET))
 
             # Descanso de inicio de escaleras
             landing_len = 2.2
@@ -367,12 +369,12 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
             l_p1 = (px + perp_x * half_w, bridge_y, pz + perp_z * half_w)
             l_p2 = (l_p1[0] + dir_x * landing_len, bridge_y, l_p1[2] + dir_z * landing_len)
             l_p3 = (l_p0[0] + dir_x * landing_len, bridge_y, l_p0[2] + dir_z * landing_len)
-            verts.append((l_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-            verts.append((l_p1, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-            verts.append((l_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-            verts.append((l_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-            verts.append((l_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-            verts.append((l_p3, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
+            verts.append((l_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+            verts.append((l_p1, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+            verts.append((l_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+            verts.append((l_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+            verts.append((l_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+            verts.append((l_p3, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
 
             # Peldaños de escalera construidos con quads alineados exactamente al vector del puente
             stair_steps = 18
@@ -399,23 +401,23 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
                 st_p1 = (c0_x + perp_x * stair_half_w, sy1, c0_z + perp_z * stair_half_w)
                 st_p2 = (c1_x + perp_x * stair_half_w, sy1, c1_z + perp_z * stair_half_w)
                 st_p3 = (c1_x - perp_x * stair_half_w, sy1, c1_z - perp_z * stair_half_w)
-                verts.append((st_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((st_p1, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((st_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((st_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((st_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((st_p3, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
+                verts.append((st_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((st_p1, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((st_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((st_p0, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((st_p2, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((st_p3, norm_up, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
 
                 # Contrahuella vertical
                 ch_p0 = (st_p0[0], sy0, st_p0[2])
                 ch_p1 = (st_p1[0], sy0, st_p1[2])
                 norm_rise = (-dir_x, 0.0, -dir_z)
-                verts.append((st_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((ch_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((ch_p1, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((st_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((ch_p1, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
-                verts.append((st_p1, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0))
+                verts.append((st_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((ch_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((ch_p1, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((st_p0, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((ch_p1, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
+                verts.append((st_p1, norm_rise, (0, 0), PEDESTRIAN_FLOOR_COL, 0.0, MAT_STREET))
 
                 # Barandal pasamanos inclinado a ambos lados
                 r_r0 = (st_p1[0], sy1 + railing_h, st_p1[2])
@@ -424,8 +426,8 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
                 r_l1 = (st_p3[0], sy1 + railing_h, st_p3[2])
                 # Postes verticales cada 2 peldaños
                 if step % 2 == 0:
-                    verts.extend(make_box(st_p1[0], sy1 + railing_h*0.5, st_p1[2], 0.06, railing_h, 0.06, color=RAILING_COL))
-                    verts.extend(make_box(st_p0[0], sy1 + railing_h*0.5, st_p0[2], 0.06, railing_h, 0.06, color=RAILING_COL))
+                    verts.extend(make_box(st_p1[0], sy1 + railing_h*0.5, st_p1[2], 0.06, railing_h, 0.06, color=RAILING_COL, mat_id=MAT_STREET))
+                    verts.extend(make_box(st_p0[0], sy1 + railing_h*0.5, st_p0[2], 0.06, railing_h, 0.06, color=RAILING_COL, mat_id=MAT_STREET))
 
             # Zancas de acero estructural inclinadas a los costados
             total_stair_len = landing_len + stair_steps * tread_depth
@@ -434,7 +436,7 @@ def make_pedestrian_bridge_3d(pts_m, width=2.4, clearance_h=5.4, mesh_grid=None)
             end_y = mesh_grid.get_mesh_height(end_x, end_z) if mesh_grid else bot_y
 
             # Pedestal de anclaje de concreto en el suelo / banqueta
-            verts.extend(make_box(end_x, end_y + 0.25, end_z, width * 1.05, 0.50, 1.4, color=CONCRETE_PIER_COL))
+            verts.extend(make_box(end_x, end_y + 0.25, end_z, width * 1.05, 0.50, 1.4, color=CONCRETE_PIER_COL, mat_id=MAT_STREET))
 
     return verts
 
@@ -476,9 +478,9 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
     bridge_start_d = mid_dist - bridge_w * 0.5
     bridge_end_d   = mid_dist + bridge_w * 0.5
 
-    curb_in_col = (0.50, 0.48, 0.46, 0.95)
-    coping_col  = (0.75, 0.74, 0.72, 0.95)
-    bridge_surface_col = (0.24, 0.24, 0.26, 0.95)
+    curb_in_col = (0.50, 0.48, 0.46, 1.0)
+    coping_col  = (0.75, 0.74, 0.72, 1.0)
+    bridge_surface_col = (0.24, 0.24, 0.26, 1.0)
 
     # Subdividir segmentos largos para que las rampas y muros sigan la curvatura del terreno
     raw_samples = []
@@ -575,7 +577,7 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
         v_range = max(1.0, uz1 - uz0)
         return ((pt[0] - ux0) / u_range, (pt[2] - uz0) / v_range)
 
-    sat_col = (1.0, 1.0, 1.0, 0.0)
+    sat_col = (1.0, 1.0, 1.0, 1.0)
     outer_off = half_w + wall_thickness + coping_w + 2.5
     apron_target = apron_out if apron_out is not None else verts
 
@@ -596,12 +598,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             b1_pt = (b1_x, (mesh_grid.get_mesh_height(b1_x, b1_z) if mesh_grid else bgy1) - 0.005, b1_z)
             uv_a0 = _get_sat_uv(a0_pt); uv_b0 = _get_sat_uv(b0_pt)
             uv_a1 = _get_sat_uv(a1_pt); uv_b1 = _get_sat_uv(b1_pt)
-            apron_target.append((a0_pt, norm_up, uv_a0, sat_col, 0.0))
-            apron_target.append((b0_pt, norm_up, uv_b0, sat_col, 0.0))
-            apron_target.append((b1_pt, norm_up, uv_b1, sat_col, 0.0))
-            apron_target.append((a0_pt, norm_up, uv_a0, sat_col, 0.0))
-            apron_target.append((b1_pt, norm_up, uv_b1, sat_col, 0.0))
-            apron_target.append((a1_pt, norm_up, uv_a1, sat_col, 0.0))
+            apron_target.append((a0_pt, norm_up, uv_a0, sat_col, 0.0, MAT_TERRAIN))
+            apron_target.append((b0_pt, norm_up, uv_b0, sat_col, 0.0, MAT_TERRAIN))
+            apron_target.append((b1_pt, norm_up, uv_b1, sat_col, 0.0, MAT_TERRAIN))
+            apron_target.append((a0_pt, norm_up, uv_a0, sat_col, 0.0, MAT_TERRAIN))
+            apron_target.append((b1_pt, norm_up, uv_b1, sat_col, 0.0, MAT_TERRAIN))
+            apron_target.append((a1_pt, norm_up, uv_a1, sat_col, 0.0, MAT_TERRAIN))
 
     for i in range(N_sub - 1):
         p0 = sub_pts_m[i]; p1 = sub_pts_m[i + 1]
@@ -625,18 +627,18 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
         q2 = (p1[0] + half_w * nx1, y1 + 0.10, p1[1] + half_w * nz1)
         q3 = (p1[0] - half_w * nx1, y1 + 0.10, p1[1] - half_w * nz1)
 
-        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q1, norm_up, (1, 0), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0))
-        verts.append((q3, norm_up, (0, 1), ASPHALT_BRIDGE_COL, 0.0))
+        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q1, norm_up, (1, 0), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q0, norm_up, (0, 0), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q2, norm_up, (1, 1), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
+        verts.append((q3, norm_up, (0, 1), ASPHALT_BRIDGE_COL, 0.0, MAT_STREET))
 
         # 2. Señalización horizontal de calzada (línea continua y líneas discontinuas de carril)
         stripe_y0 = y0 + 0.125
         stripe_y1 = y1 + 0.125
-        col_yellow = (0.92, 0.82, 0.12, 0.95)
-        col_white  = (0.95, 0.95, 0.95, 0.95)
+        col_yellow = (0.92, 0.82, 0.12, 1.0)
+        col_white  = (0.95, 0.95, 0.95, 1.0)
 
         if is_oneway:
             # Línea amarilla continua en el borde izquierdo
@@ -646,12 +648,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             e1_l = (p0[0] + (left_edge_off + hw_edge) * nx0, stripe_y0, p0[1] + (left_edge_off + hw_edge) * nz0)
             e2_l = (p1[0] + (left_edge_off + hw_edge) * nx1, stripe_y1, p1[1] + (left_edge_off + hw_edge) * nz1)
             e3_l = (p1[0] + (left_edge_off - hw_edge) * nx1, stripe_y1, p1[1] + (left_edge_off - hw_edge) * nz1)
-            verts.append((e0_l, norm_up, (0, 0), col_yellow, 0.0))
-            verts.append((e1_l, norm_up, (1, 0), col_yellow, 0.0))
-            verts.append((e2_l, norm_up, (1, 1), col_yellow, 0.0))
-            verts.append((e0_l, norm_up, (0, 0), col_yellow, 0.0))
-            verts.append((e2_l, norm_up, (1, 1), col_yellow, 0.0))
-            verts.append((e3_l, norm_up, (0, 1), col_yellow, 0.0))
+            verts.append((e0_l, norm_up, (0, 0), col_yellow, 0.0, MAT_STREET))
+            verts.append((e1_l, norm_up, (1, 0), col_yellow, 0.0, MAT_STREET))
+            verts.append((e2_l, norm_up, (1, 1), col_yellow, 0.0, MAT_STREET))
+            verts.append((e0_l, norm_up, (0, 0), col_yellow, 0.0, MAT_STREET))
+            verts.append((e2_l, norm_up, (1, 1), col_yellow, 0.0, MAT_STREET))
+            verts.append((e3_l, norm_up, (0, 1), col_yellow, 0.0, MAT_STREET))
 
             # Línea blanca continua en el borde derecho
             right_edge_off = half_w - 0.35
@@ -659,12 +661,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             e1_r = (p0[0] + (right_edge_off + hw_edge) * nx0, stripe_y0, p0[1] + (right_edge_off + hw_edge) * nz0)
             e2_r = (p1[0] + (right_edge_off + hw_edge) * nx1, stripe_y1, p1[1] + (right_edge_off + hw_edge) * nz1)
             e3_r = (p1[0] + (right_edge_off - hw_edge) * nx1, stripe_y1, p1[1] + (right_edge_off - hw_edge) * nz1)
-            verts.append((e0_r, norm_up, (0, 0), col_white, 0.0))
-            verts.append((e1_r, norm_up, (1, 0), col_white, 0.0))
-            verts.append((e2_r, norm_up, (1, 1), col_white, 0.0))
-            verts.append((e0_r, norm_up, (0, 0), col_white, 0.0))
-            verts.append((e2_r, norm_up, (1, 1), col_white, 0.0))
-            verts.append((e3_r, norm_up, (0, 1), col_white, 0.0))
+            verts.append((e0_r, norm_up, (0, 0), col_white, 0.0, MAT_STREET))
+            verts.append((e1_r, norm_up, (1, 0), col_white, 0.0, MAT_STREET))
+            verts.append((e2_r, norm_up, (1, 1), col_white, 0.0, MAT_STREET))
+            verts.append((e0_r, norm_up, (0, 0), col_white, 0.0, MAT_STREET))
+            verts.append((e2_r, norm_up, (1, 1), col_white, 0.0, MAT_STREET))
+            verts.append((e3_r, norm_up, (0, 1), col_white, 0.0, MAT_STREET))
 
             # Líneas discontinuas blancas entre carriles (patrón 3m trazo / 3m brecha = ciclo 6m)
             num_lanes = 3 if road_w >= 10.5 else 2
@@ -677,12 +679,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
                     dq1 = (p0[0] + (lane_off + hw_dash) * nx0, stripe_y0, p0[1] + (lane_off + hw_dash) * nz0)
                     dq2 = (p1[0] + (lane_off + hw_dash) * nx1, stripe_y1, p1[1] + (lane_off + hw_dash) * nz1)
                     dq3 = (p1[0] + (lane_off - hw_dash) * nx1, stripe_y1, p1[1] + (lane_off - hw_dash) * nz1)
-                    verts.append((dq0, norm_up, (0, 0), col_white, 0.0))
-                    verts.append((dq1, norm_up, (1, 0), col_white, 0.0))
-                    verts.append((dq2, norm_up, (1, 1), col_white, 0.0))
-                    verts.append((dq0, norm_up, (0, 0), col_white, 0.0))
-                    verts.append((dq2, norm_up, (1, 1), col_white, 0.0))
-                    verts.append((dq3, norm_up, (0, 1), col_white, 0.0))
+                    verts.append((dq0, norm_up, (0, 0), col_white, 0.0, MAT_STREET))
+                    verts.append((dq1, norm_up, (1, 0), col_white, 0.0, MAT_STREET))
+                    verts.append((dq2, norm_up, (1, 1), col_white, 0.0, MAT_STREET))
+                    verts.append((dq0, norm_up, (0, 0), col_white, 0.0, MAT_STREET))
+                    verts.append((dq2, norm_up, (1, 1), col_white, 0.0, MAT_STREET))
+                    verts.append((dq3, norm_up, (0, 1), col_white, 0.0, MAT_STREET))
         else:
             # En calzadas de dos sentidos: línea central amarilla continua
             hw_stripe = 0.09
@@ -690,12 +692,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             sq1 = (p0[0] + hw_stripe * nx0, stripe_y0, p0[1] + hw_stripe * nz0)
             sq2 = (p1[0] + hw_stripe * nx1, stripe_y1, p1[1] + hw_stripe * nz1)
             sq3 = (p1[0] - hw_stripe * nx1, stripe_y1, p1[1] - hw_stripe * nz1)
-            verts.append((sq0, norm_up, (0, 0), col_yellow, 0.0))
-            verts.append((sq1, norm_up, (1, 0), col_yellow, 0.0))
-            verts.append((sq2, norm_up, (1, 1), col_yellow, 0.0))
-            verts.append((sq0, norm_up, (0, 0), col_yellow, 0.0))
-            verts.append((sq2, norm_up, (1, 1), col_yellow, 0.0))
-            verts.append((sq3, norm_up, (0, 1), col_yellow, 0.0))
+            verts.append((sq0, norm_up, (0, 0), col_yellow, 0.0, MAT_STREET))
+            verts.append((sq1, norm_up, (1, 0), col_yellow, 0.0, MAT_STREET))
+            verts.append((sq2, norm_up, (1, 1), col_yellow, 0.0, MAT_STREET))
+            verts.append((sq0, norm_up, (0, 0), col_yellow, 0.0, MAT_STREET))
+            verts.append((sq2, norm_up, (1, 1), col_yellow, 0.0, MAT_STREET))
+            verts.append((sq3, norm_up, (0, 1), col_yellow, 0.0, MAT_STREET))
 
             if road_w >= 10.5:
                 hw_dash = 0.06
@@ -706,12 +708,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
                         dq1 = (p0[0] + (lane_off + hw_dash) * nx0, stripe_y0, p0[1] + (lane_off + hw_dash) * nz0)
                         dq2 = (p1[0] + (lane_off + hw_dash) * nx1, stripe_y1, p1[1] + (lane_off + hw_dash) * nz1)
                         dq3 = (p1[0] + (lane_off - hw_dash) * nx1, stripe_y1, p1[1] + (lane_off - hw_dash) * nz1)
-                        verts.append((dq0, norm_up, (0, 0), col_white, 0.0))
-                        verts.append((dq1, norm_up, (1, 0), col_white, 0.0))
-                        verts.append((dq2, norm_up, (1, 1), col_white, 0.0))
-                        verts.append((dq0, norm_up, (0, 0), col_white, 0.0))
-                        verts.append((dq2, norm_up, (1, 1), col_white, 0.0))
-                        verts.append((dq3, norm_up, (0, 1), col_white, 0.0))
+                        verts.append((dq0, norm_up, (0, 0), col_white, 0.0, MAT_STREET))
+                        verts.append((dq1, norm_up, (1, 0), col_white, 0.0, MAT_STREET))
+                        verts.append((dq2, norm_up, (1, 1), col_white, 0.0, MAT_STREET))
+                        verts.append((dq0, norm_up, (0, 0), col_white, 0.0, MAT_STREET))
+                        verts.append((dq2, norm_up, (1, 1), col_white, 0.0, MAT_STREET))
+                        verts.append((dq3, norm_up, (0, 1), col_white, 0.0, MAT_STREET))
 
         is_bridge_deck = seg_is_bridge_deck[i]
         is_under_bridge = is_bridge_deck or ((bridge_start_d <= mid_d <= bridge_end_d) and (avg_dip >= 0.80))
@@ -729,32 +731,32 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             norm_r_in = (-px_norm, 0.0, -pz_norm)
             norm_r_out = (px_norm, 0.0, pz_norm)
 
-            verts.append((w_r0_bot, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_r0_top, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_r1_top, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_r0_bot, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_r1_top, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_r1_bot, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0))
+            verts.append((w_r0_bot, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_r0_top, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_r1_top, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_r0_bot, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_r1_top, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_r1_bot, norm_r_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
             # Albardilla superior derecha
             cop_r0_out = (p0[0] + (half_w + wall_thickness + coping_w) * nx0, wall_top_y0, p0[1] + (half_w + wall_thickness + coping_w) * nz0)
             cop_r1_out = (p1[0] + (half_w + wall_thickness + coping_w) * nx1, wall_top_y1, p1[1] + (half_w + wall_thickness + coping_w) * nz1)
-            verts.append((w_r0_top, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((cop_r0_out, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((cop_r1_out, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((w_r0_top, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((cop_r1_out, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((w_r1_top, norm_up, (0, 0), coping_col, 0.0))
+            verts.append((w_r0_top, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((cop_r0_out, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((cop_r1_out, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((w_r0_top, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((cop_r1_out, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((w_r1_top, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
 
             # Muro vertical exterior derecho (cierra volumen sólido bajo la albardilla)
             cop_r0_bot_ext = (cop_r0_out[0], min(y0, gy0) - 0.15, cop_r0_out[2])
             cop_r1_bot_ext = (cop_r1_out[0], min(y1, gy1) - 0.15, cop_r1_out[2])
-            verts.append((cop_r0_bot_ext, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_r1_out, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_r0_out, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_r0_bot_ext, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_r1_bot_ext, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_r1_out, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0))
+            verts.append((cop_r0_bot_ext, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_r1_out, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_r0_out, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_r0_bot_ext, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_r1_bot_ext, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_r1_out, norm_r_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
             # 4. Muro de contención izquierdo (interior + albardilla + cara exterior cerrada)
             w_l0_bot = q0
@@ -764,32 +766,32 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             norm_l_in = (px_norm, 0.0, pz_norm)
             norm_l_out = (-px_norm, 0.0, -pz_norm)
 
-            verts.append((w_l0_bot, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_l1_top, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_l0_top, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_l0_bot, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_l1_bot, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((w_l1_top, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0))
+            verts.append((w_l0_bot, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_l1_top, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_l0_top, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_l0_bot, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_l1_bot, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((w_l1_top, norm_l_in, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
             # Albardilla superior izquierda
             cop_l0_out = (p0[0] - (half_w + wall_thickness + coping_w) * nx0, wall_top_y0, p0[1] - (half_w + wall_thickness + coping_w) * nz0)
             cop_l1_out = (p1[0] - (half_w + wall_thickness + coping_w) * nx1, wall_top_y1, p1[1] - (half_w + wall_thickness + coping_w) * nz1)
-            verts.append((cop_l0_out, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((w_l0_top, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((w_l1_top, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((cop_l0_out, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((w_l1_top, norm_up, (0, 0), coping_col, 0.0))
-            verts.append((cop_l1_out, norm_up, (0, 0), coping_col, 0.0))
+            verts.append((cop_l0_out, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((w_l0_top, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((w_l1_top, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((cop_l0_out, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((w_l1_top, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
+            verts.append((cop_l1_out, norm_up, (0, 0), coping_col, 0.0, MAT_STREET))
 
             # Muro vertical exterior izquierdo (cierra volumen sólido bajo la albardilla)
             cop_l0_bot_ext = (cop_l0_out[0], min(y0, gy0) - 0.15, cop_l0_out[2])
             cop_l1_bot_ext = (cop_l1_out[0], min(y1, gy1) - 0.15, cop_l1_out[2])
-            verts.append((cop_l0_bot_ext, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_l0_out, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_l1_out, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_l0_bot_ext, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_l1_out, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((cop_l1_bot_ext, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0))
+            verts.append((cop_l0_bot_ext, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_l0_out, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_l1_out, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_l0_bot_ext, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_l1_out, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((cop_l1_bot_ext, norm_l_out, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
             # 5. Barandales perimetrales superiores de protección longitudinal:
             if not is_under_bridge and avg_dip > 0.20:
@@ -816,12 +818,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
                 fl1 = (cop_l1_out[0], seal_y1, cop_l1_out[2])
                 uv_cl0 = _get_sat_uv(fl0); uv_cr0 = _get_sat_uv(fr0)
                 uv_cl1 = _get_sat_uv(fl1); uv_cr1 = _get_sat_uv(fr1)
-                verts.append((fl0, norm_up, uv_cl0, sat_col, 0.0))
-                verts.append((fr0, norm_up, uv_cr0, sat_col, 0.0))
-                verts.append((fr1, norm_up, uv_cr1, sat_col, 0.0))
-                verts.append((fl0, norm_up, uv_cl0, sat_col, 0.0))
-                verts.append((fr1, norm_up, uv_cr1, sat_col, 0.0))
-                verts.append((fl1, norm_up, uv_cl1, sat_col, 0.0))
+                verts.append((fl0, norm_up, uv_cl0, sat_col, 0.0, MAT_TERRAIN))
+                verts.append((fr0, norm_up, uv_cr0, sat_col, 0.0, MAT_TERRAIN))
+                verts.append((fr1, norm_up, uv_cr1, sat_col, 0.0, MAT_TERRAIN))
+                verts.append((fl0, norm_up, uv_cl0, sat_col, 0.0, MAT_TERRAIN))
+                verts.append((fr1, norm_up, uv_cr1, sat_col, 0.0, MAT_TERRAIN))
+                verts.append((fl1, norm_up, uv_cl1, sat_col, 0.0, MAT_TERRAIN))
 
             # Polígono de trinchera ampliado al borde exterior de albardilla con normales miter exactas
             trench_poly = [
@@ -848,12 +850,12 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             br_q3 = (p1[0] - half_w * nx1, roof_bot_y1, p1[1] - half_w * nz1)
 
             # Intradós bajo el puente
-            verts.append((br_q0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((br_q2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((br_q1, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((br_q0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((br_q3, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
-            verts.append((br_q2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0))
+            verts.append((br_q0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((br_q2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((br_q1, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((br_q0, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((br_q3, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+            verts.append((br_q2, norm_down, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
             # Extradós del puente a nivel de superficie (alineado al borde exterior de albardillas)
             deck_hw = half_w + wall_thickness + coping_w
@@ -862,64 +864,64 @@ def make_underground_pass_3d(pts_m, road_w=9.5, depth_m=5.4, mesh_grid=None, is_
             top_q2 = (p1[0] + deck_hw * nx1, roof_top_y1, p1[1] + deck_hw * nz1)
             top_q3 = (p1[0] - deck_hw * nx1, roof_top_y1, p1[1] - deck_hw * nz1)
 
-            verts.append((top_q0, norm_up, (0, 0), bridge_surface_col, 0.0))
-            verts.append((top_q1, norm_up, (0, 0), bridge_surface_col, 0.0))
-            verts.append((top_q2, norm_up, (0, 0), bridge_surface_col, 0.0))
-            verts.append((top_q0, norm_up, (0, 0), bridge_surface_col, 0.0))
-            verts.append((top_q2, norm_up, (0, 0), bridge_surface_col, 0.0))
-            verts.append((top_q3, norm_up, (0, 0), bridge_surface_col, 0.0))
+            verts.append((top_q0, norm_up, (0, 0), bridge_surface_col, 0.0, MAT_STREET))
+            verts.append((top_q1, norm_up, (0, 0), bridge_surface_col, 0.0, MAT_STREET))
+            verts.append((top_q2, norm_up, (0, 0), bridge_surface_col, 0.0, MAT_STREET))
+            verts.append((top_q0, norm_up, (0, 0), bridge_surface_col, 0.0, MAT_STREET))
+            verts.append((top_q2, norm_up, (0, 0), bridge_surface_col, 0.0, MAT_STREET))
+            verts.append((top_q3, norm_up, (0, 0), bridge_surface_col, 0.0, MAT_STREET))
 
             # Portales de entrada y salida del puente y parapetos de seguridad (transición única)
             is_start_bridge = is_bridge_deck and (i == 0 or not seg_is_bridge_deck[i - 1])
             if is_start_bridge:
                 portal_norm = (-seg_fwd[i][0], 0.0, -seg_fwd[i][1])
-                verts.append((br_q0, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((br_q1, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((top_q1, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((br_q0, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((top_q1, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((top_q0, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
+                verts.append((br_q0, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((br_q1, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((top_q1, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((br_q0, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((top_q1, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((top_q0, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
                 # Parapeto de protección sobre el portal frontal (altura 0.95m)
                 parapet_h = 0.95
                 p_l_bot = top_q0; p_r_bot = top_q1
                 p_l_top = (p_l_bot[0], p_l_bot[1] + parapet_h, p_l_bot[2])
                 p_r_top = (p_r_bot[0], p_r_bot[1] + parapet_h, p_r_bot[2])
-                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_r_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_l_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
+                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_r_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_l_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
             is_end_bridge = is_bridge_deck and (i == N_sub - 2 or not seg_is_bridge_deck[i + 1])
             if is_end_bridge:
                 portal_norm = (seg_fwd[i][0], 0.0, seg_fwd[i][1])
-                verts.append((br_q2, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((br_q3, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((top_q3, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((br_q2, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((top_q3, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((top_q2, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
+                verts.append((br_q2, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((br_q3, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((top_q3, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((br_q2, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((top_q3, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((top_q2, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
                 # Parapeto de protección sobre el portal posterior (altura 0.95m)
                 parapet_h = 0.95
                 p_l_bot = top_q3; p_r_bot = top_q2
                 p_l_top = (p_l_bot[0], p_l_bot[1] + parapet_h, p_l_bot[2])
                 p_r_top = (p_r_bot[0], p_r_bot[1] + parapet_h, p_r_bot[2])
-                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_r_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
-                verts.append((p_l_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0))
+                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_r_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_l_bot, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_r_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
+                verts.append((p_l_top, portal_norm, (0, 0), CONCRETE_PIER_COL, 0.0, MAT_STREET))
 
             # Luminarias lineales en el interior techado bajo el puente
-            lamp_col = (1.0, 0.95, 0.8, 0.95)
+            lamp_col = (1.0, 0.95, 0.8, 1.0)
             lamp_y = (roof_bot_y0 + roof_bot_y1) * 0.5 - 0.06
             lamp_cx = (p0[0] + p1[0]) * 0.5
             lamp_cz = (p0[1] + p1[1]) * 0.5
-            verts.extend(make_box(lamp_cx, lamp_y, lamp_cz, 0.50, 0.12, seg_len * 0.85, color=lamp_col, emission=1.0))
+            verts.extend(make_box(lamp_cx, lamp_y, lamp_cz, 0.50, 0.12, seg_len * 0.85, color=lamp_col, emission=1.0, mat_id=MAT_STREET))
 
     # Sellos longitudinales de 4.0m antes del inicio y después del fin para cubrir sub-cuadrantes en remates
     ext0 = (sub_pts_m[0][0] - 4.0 * seg_fwd[0][0], sub_pts_m[0][1] - 4.0 * seg_fwd[0][1])

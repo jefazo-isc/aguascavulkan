@@ -359,12 +359,19 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
             if (!m->vertices) {
                 m->vertexCount = 6;
                 m->vertices = calloc(6, sizeof(Vertex));
+                if (m->vertices) {
+                    for (size_t k = 0; k < 6; k++) {
+                        m->vertices[k].a = 255;
+                        m->vertices[k].matId = MAT_CAR;
+                    }
+                }
             }
         }
+        size_t drawVertCount = (m->indices && m->indexCount > 0) ? m->indexCount : m->vertexCount;
         sys->car_meshes[i] = m;
         sys->mesh_vertex_offsets[i] = (uint32_t)total_verts;
-        sys->mesh_vertex_counts[i]  = (uint32_t)m->vertexCount;
-        total_verts += m->vertexCount;
+        sys->mesh_vertex_counts[i]  = (uint32_t)drawVertCount;
+        total_verts += drawVertCount;
     }
     sys->totalVertexCount = total_verts;
 
@@ -381,10 +388,18 @@ int car_system_init(CarSystem* sys, VkDevice device, VkPhysicalDevice physDevice
     }
     size_t off = 0;
     for (int i = 0; i < NUM_CAR_TYPES; i++) {
-        memcpy(combined + off, sys->car_meshes[i]->vertices,
-               sys->car_meshes[i]->vertexCount * sizeof(Vertex));
-        off += sys->car_meshes[i]->vertexCount;
-        obj_free(sys->car_meshes[i]);
+        Mesh* cm = sys->car_meshes[i];
+        if (cm->indices && cm->indexCount > 0) {
+            for (size_t k = 0; k < cm->indexCount; k++) {
+                size_t vi = cm->indices[k];
+                combined[off + k] = (vi < cm->vertexCount) ? cm->vertices[vi] : cm->vertices[0];
+            }
+            off += cm->indexCount;
+        } else {
+            memcpy(combined + off, cm->vertices, cm->vertexCount * sizeof(Vertex));
+            off += cm->vertexCount;
+        }
+        obj_free(cm);
         sys->car_meshes[i] = NULL;
     }
 

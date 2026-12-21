@@ -67,28 +67,86 @@ def check_classified_buildings(path):
     }
 
 
+def _validate_glb_v2(path):
+    """Valida cabecera glTF 2.0, KHR_mesh_quantization, primitivas y atributos v2."""
+    with open(path, "rb") as f:
+        header = f.read(12)
+        if len(header) != 12:
+            return False, "cabecera truncada"
+        magic, version, total_len = struct.unpack("<III", header)
+        if magic != 0x46546C67 or version != 2 or total_len != os.path.getsize(path):
+            return False, "cabecera GLB inválida"
+        c0 = f.read(8)
+        if len(c0) != 8:
+            return False, "chunk JSON truncado"
+        c0_len, c0_type = struct.unpack("<II", c0)
+        if c0_type != 0x4E4F534A:
+            return False, "chunk 0 no es JSON"
+        meta = json.loads(f.read(c0_len).decode("utf-8"))
+    if "KHR_mesh_quantization" not in meta.get("extensionsRequired", []):
+        return False, "falta KHR_mesh_quantization"
+    prims = meta.get("meshes", [{}])[0].get("primitives", [])
+    if not prims:
+        return False, "sin primitivas"
+    accs = meta.get("accessors", [])
+    req = ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0", "_EMISSION", "_MAT_ID")
+    for p in prims:
+        attrs = p.get("attributes", {})
+        if any(k not in attrs for k in req) or "indices" not in p:
+            return False, "atributos o índices v2 faltantes"
+        pos_acc = accs[attrs["POSITION"]]
+        if "min" not in pos_acc or "max" not in pos_acc:
+            return False, "POSITION sin min/max"
+        extras = p.get("extras", {})
+        if "cx" not in extras or "cz" not in extras:
+            return False, "primitiva sin extras cx/cz"
+        idx_ct = accs[p["indices"]]["componentType"]
+        if idx_ct not in (5123, 5125):
+            return False, f"componentType de índices inválido: {idx_ct}"
+    return True, "ok"
+
+
 def check_sectors_consistency(sectors_json_path):
     with open(sectors_json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
     sectors = data.get("sectors", [])
     total = len(sectors)
+    declared_count = data.get("sector_count", -1)
+    bloated_entries = sum(1 for s in sectors if "chunks" in s)
     existing = 0
+    v2_valid = 0
     missing_files = []
+    invalid_glbs = []
     for sec in sectors:
         rel = sec.get("file", "")
         full = os.path.join(ROOT, rel)
         if rel and os.path.isfile(full):
             existing += 1
+            ok_v2, reason = _validate_glb_v2(full)
+            if ok_v2:
+                v2_valid += 1
+            else:
+                invalid_glbs.append(f"{rel}: {reason}")
         else:
             missing_files.append(rel)
     consistency = (existing / total) if total else 0.0
     return {
-        "dataset": "models/sectors.json -> models/sectors/*.glb",
+        "dataset": "models/sectors.json -> models/sectors/*.glb (v2)",
         "records": total,
+        "sector_count": declared_count,
+        "bloated_chunks_entries": bloated_entries,
         "existing_glb": existing,
+        "v2_valid": v2_valid,
         "missing": len(missing_files),
+        "invalid_glbs": len(invalid_glbs),
         "consistency": consistency,
-        "ok": total > 0 and consistency == 1.0,
+        "ok": (
+            total > 0
+            and declared_count == total
+            and bloated_entries == 0
+            and consistency == 1.0
+            and v2_valid == total
+        ),
     }
 
 
@@ -169,18 +227,24 @@ def check_manifests():
     with open(peds_manifest, "r", encoding="utf-8") as f:
         peds = json.load(f)
     missing = 0
+    invalid_cars = 0
     for car_name in cars.keys():
         glb = os.path.join(ROOT, f"models/cars/car_{car_name}.glb")
         if not os.path.isfile(glb):
             missing += 1
+        else:
+            ok_v2, _ = _validate_glb_v2(glb)
+            if not ok_v2:
+                invalid_cars += 1
     if not os.path.isfile(os.path.join(ROOT, "models/peds/ped.glb")):
         missing += 1
     return {
         "dataset": "models/{cars,peds}/manifest.json",
         "car_types": len(cars),
+        "invalid_car_v2": invalid_cars,
         "ped_variants": peds.get("variants_count", 0),
         "missing_glb": missing,
-        "ok": len(cars) > 0 and missing == 0,
+        "ok": len(cars) > 0 and missing == 0 and invalid_cars == 0,
     }
 
 

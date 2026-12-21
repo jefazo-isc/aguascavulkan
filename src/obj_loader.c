@@ -131,6 +131,8 @@ static ObjVertexRef parse_vertex_ref(const char* str) {
 typedef struct {
     char name[128];
     float r, g, b, a;
+    uint8_t matId;
+    int hasExplicitMatId;
     char mapKd[256];
 } ObjMaterial;
 
@@ -151,7 +153,7 @@ static void build_mtl_path(const char* objFilename, const char* mtlFilename,
     strncat(outPath, mtlFilename, outSize - dirLen - 1);
 }
 
-/* Procesa una directiva individual (newmtl, Kd, map_Kd, d) de un .mtl. */
+/* Procesa una directiva individual (newmtl, Kd, map_Kd, d, mat_id) de un .mtl. */
 static void parse_mtl_line(const char* p, ObjMaterial* materials, int* matCount, ObjMaterial** curMat) {
     if (strncmp(p, "newmtl ", 7) == 0) {
         if (*matCount < MAX_OBJ_MATERIALS) {
@@ -160,6 +162,8 @@ static void parse_mtl_line(const char* p, ObjMaterial* materials, int* matCount,
             sscanf(p + 7, "%127s", mat->name);
             mat->r = 0.8f; mat->g = 0.8f; mat->b = 0.8f;
             mat->a = 1.0f;
+            mat->matId = MAT_SOLID;
+            mat->hasExplicitMatId = 0;
             *curMat = mat;
         } else {
             *curMat = NULL;
@@ -171,13 +175,21 @@ static void parse_mtl_line(const char* p, ObjMaterial* materials, int* matCount,
         sscanf(p + 3, "%f %f %f", &(*curMat)->r, &(*curMat)->g, &(*curMat)->b);
     } else if (strncmp(p, "map_Kd ", 7) == 0) {
         sscanf(p + 7, "%255s", (*curMat)->mapKd);
-        if ((*curMat)->a <= 1.01f) {
-            (*curMat)->a = 0.0f;
+        if (!(*curMat)->hasExplicitMatId) {
+            (*curMat)->matId = MAT_ATLAS;
         }
     } else if (strncmp(p, "d ", 2) == 0) {
         float dVal = 1.0f;
-        if (sscanf(p + 2, "%f", &dVal) == 1 && dVal > 1.01f) {
+        if (sscanf(p + 2, "%f", &dVal) == 1) {
+            if (dVal < 0.0f) dVal = 0.0f;
+            if (dVal > 1.0f) dVal = 1.0f;
             (*curMat)->a = dVal;
+        }
+    } else if (strncmp(p, "mat_id ", 7) == 0) {
+        int idVal = MAT_SOLID;
+        if (sscanf(p + 7, "%d", &idVal) == 1 && idVal >= 0 && idVal < MAT_ID_COUNT) {
+            (*curMat)->matId = (uint8_t)idVal;
+            (*curMat)->hasExplicitMatId = 1;
         }
     }
 }
@@ -195,7 +207,15 @@ static void load_mtl_file(const char* objFilename, const char* mtlFilename,
     while (fgets(line, sizeof(line), f)) {
         char* p = line;
         while (*p == ' ' || *p == '\t') p++;
-        if (*p == '#' || *p == '\n' || *p == '\r' || !*p) continue;
+        if (*p == '\n' || *p == '\r' || !*p) continue;
+        if (*p == '#') {
+            char* c = p + 1;
+            while (*c == ' ' || *c == '\t') c++;
+            if (strncmp(c, "mat_id ", 7) == 0) {
+                parse_mtl_line(c, materials, matCount, &curMat);
+            }
+            continue;
+        }
         parse_mtl_line(p, materials, matCount, &curMat);
     }
     fclose(f);
@@ -213,6 +233,7 @@ typedef struct {
 
 typedef struct {
     float r, g, b, a;
+    uint8_t matId;
 } ObjMaterialState;
 
 static int obj_resolve_index(int rawIdx, size_t count) {
@@ -259,41 +280,37 @@ static Vec3 obj_compute_face_normal(const ObjData* raw, const ObjVertexRef* face
 /* Construye un Vertex completo combinando posición, UV, normal y material activo. */
 static Vertex obj_build_face_vertex(const ObjData* raw, ObjVertexRef ref,
                                     const ObjMaterialState* mat, Vec3 autoNormal) {
-    Vertex vert = {0};
-    vert.r = mat->r;
-    vert.g = mat->g;
-    vert.b = mat->b;
-    vert.a = mat->a;
-    vert.nx = autoNormal.x;
-    vert.ny = autoNormal.y;
-    vert.nz = autoNormal.z;
+    float px = 0.0f, py = 0.0f, pz = 0.0f;
+    float u = 0.0f, v = 0.0f;
+    float nx = autoNormal.x, ny = autoNormal.y, nz = autoNormal.z;
 
     int posIdx = obj_resolve_index(ref.v, raw->positionCount);
     if (posIdx >= 0 && (size_t)posIdx < raw->positionCount) {
-        vert.x = raw->positions[posIdx].x;
-        vert.y = raw->positions[posIdx].y;
-        vert.z = raw->positions[posIdx].z;
-        vert.u = raw->positions[posIdx].u;
-        vert.v = raw->positions[posIdx].v;
+        px = raw->positions[posIdx].x;
+        py = raw->positions[posIdx].y;
+        pz = raw->positions[posIdx].z;
+        u = raw->positions[posIdx].u;
+        v = raw->positions[posIdx].v;
     }
 
     if (ref.vt != 0) {
         int tcIdx = obj_resolve_index(ref.vt, raw->texCoordCount);
         if (tcIdx >= 0 && (size_t)tcIdx < raw->texCoordCount) {
-            vert.u = raw->texCoords[tcIdx].u;
-            vert.v = raw->texCoords[tcIdx].v;
+            u = raw->texCoords[tcIdx].u;
+            v = raw->texCoords[tcIdx].v;
         }
     }
 
     if (ref.vn != 0) {
         int normIdx = obj_resolve_index(ref.vn, raw->normalCount);
         if (normIdx >= 0 && (size_t)normIdx < raw->normalCount) {
-            vert.nx = raw->normals[normIdx].x;
-            vert.ny = raw->normals[normIdx].y;
-            vert.nz = raw->normals[normIdx].z;
+            nx = raw->normals[normIdx].x;
+            ny = raw->normals[normIdx].y;
+            nz = raw->normals[normIdx].z;
         }
     }
-    return vert;
+    return vertex_make(px, py, pz, nx, ny, nz, u, v,
+                       mat->r, mat->g, mat->b, mat->a, 0.0f, mat->matId);
 }
 
 /* Triangula una línea de cara ('f ...') en abanico y emite sus vértices. */
@@ -334,6 +351,7 @@ static void obj_select_material(const char* matName, const ObjMaterial* material
             mat->g = materials[m].g;
             mat->b = materials[m].b;
             mat->a = materials[m].a;
+            mat->matId = materials[m].matId;
             return;
         }
     }
@@ -398,7 +416,7 @@ Mesh* obj_load(const char* filename) {
 
     ObjMaterial materials[MAX_OBJ_MATERIALS];
     int materialCount = 0;
-    ObjMaterialState mat = { 0.85f, 0.82f, 0.78f, 1.0f };
+    ObjMaterialState mat = { 0.85f, 0.82f, 0.78f, 1.0f, MAT_SOLID };
     ObjOutBuffer out = { NULL, 0, 0 };
 
     char line[4096];

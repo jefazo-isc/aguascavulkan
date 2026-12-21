@@ -2,7 +2,7 @@
  *
  * Genera vértices en espacio NDC para texto de debug usando un bitmap font 5x7
  * embebido. Cada carácter se renderiza como micro-quads (píxeles del glifo).
- * Usa emission=2.0 para que el fragment shader lo trate como HUD sin iluminación.
+ * Usa MAT_HUD (emission=0.0) con alpha real para que el fragment shader lo trate como HUD sin iluminación.
  */
 #ifndef DEBUG_OVERLAY_H
 #define DEBUG_OVERLAY_H
@@ -146,19 +146,17 @@ static inline void debug_overlay_add_rect(DebugOverlay *ov,
     /* Z = 0.002 para fondo HUD (texto usará 0.0005, más cerca → gana depth test) */
     float hz = 0.002f;
 
-    Vertex v = {0};
-    v.r = r; v.g = g; v.b = b; v.a = 0.85f;
-    v.emission = 10.0f; /* Marca HUD: sin iluminación ni fog */
-    v.ny = 1.0f;
+    Vertex v = vertex_make(0.0f, 0.0f, hz, 0.0f, 1.0f, 0.0f,
+                           0.0f, 0.0f, r, g, b, 0.85f, 0.0f, MAT_HUD);
 
     /* Triángulo 1 */
-    v.x = x0; v.y = y0; v.z = hz; ov->verts[ov->vertCount++] = v;
-    v.x = x1; v.y = y0; v.z = hz; ov->verts[ov->vertCount++] = v;
-    v.x = x1; v.y = y1; v.z = hz; ov->verts[ov->vertCount++] = v;
+    v.x = x0; v.y = y0; ov->verts[ov->vertCount++] = v;
+    v.x = x1; v.y = y0; ov->verts[ov->vertCount++] = v;
+    v.x = x1; v.y = y1; ov->verts[ov->vertCount++] = v;
     /* Triángulo 2 */
-    v.x = x0; v.y = y0; v.z = hz; ov->verts[ov->vertCount++] = v;
-    v.x = x1; v.y = y1; v.z = hz; ov->verts[ov->vertCount++] = v;
-    v.x = x0; v.y = y1; v.z = hz; ov->verts[ov->vertCount++] = v;
+    v.x = x0; v.y = y0; ov->verts[ov->vertCount++] = v;
+    v.x = x1; v.y = y1; ov->verts[ov->vertCount++] = v;
+    v.x = x0; v.y = y1; ov->verts[ov->vertCount++] = v;
 }
 
 /* Versión interna de add_rect con z explícito */
@@ -171,16 +169,15 @@ static inline void debug_overlay_add_rect_z(DebugOverlay *ov,
     float y0 = (py / ov->screenH) * 2.0f - 1.0f;
     float x1 = ((px + pw) / ov->screenW) * 2.0f - 1.0f;
     float y1 = ((py + ph) / ov->screenH) * 2.0f - 1.0f;
-    Vertex v = {0};
-    v.r = r; v.g = g; v.b = b; v.a = (hz >= 0.0030f) ? 0.72f : ((hz >= 0.0020f) ? 0.86f : 1.0f);
-    v.emission = 10.0f;
-    v.ny = 1.0f;
-    v.x = x0; v.y = y0; v.z = hz; ov->verts[ov->vertCount++] = v;
-    v.x = x1; v.y = y0;           ov->verts[ov->vertCount++] = v;
-    v.x = x1; v.y = y1;           ov->verts[ov->vertCount++] = v;
-    v.x = x0; v.y = y0;           ov->verts[ov->vertCount++] = v;
-    v.x = x1; v.y = y1;           ov->verts[ov->vertCount++] = v;
-    v.x = x0; v.y = y1;           ov->verts[ov->vertCount++] = v;
+    float alpha = (hz >= 0.0030f) ? 0.72f : ((hz >= 0.0020f) ? 0.86f : 1.0f);
+    Vertex v = vertex_make(0.0f, 0.0f, hz, 0.0f, 1.0f, 0.0f,
+                           0.0f, 0.0f, r, g, b, alpha, 0.0f, MAT_HUD);
+    v.x = x0; v.y = y0; ov->verts[ov->vertCount++] = v;
+    v.x = x1; v.y = y0; ov->verts[ov->vertCount++] = v;
+    v.x = x1; v.y = y1; ov->verts[ov->vertCount++] = v;
+    v.x = x0; v.y = y0; ov->verts[ov->vertCount++] = v;
+    v.x = x1; v.y = y1; ov->verts[ov->vertCount++] = v;
+    v.x = x0; v.y = y1; ov->verts[ov->vertCount++] = v;
 }
 
 /* Dibujar un carácter del bitmap font en coordenadas de píxel.

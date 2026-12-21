@@ -46,6 +46,7 @@ typedef struct {
     cgltf_accessor* uv;
     cgltf_accessor* col;
     cgltf_accessor* em;
+    cgltf_accessor* mat;
     float matEmission;
 } GltfPrimAccessors;
 
@@ -103,6 +104,11 @@ static int gltf_is_emission_attr(const char* name) {
            strcmp(name, "_EMISSION_FACTOR") == 0;
 }
 
+static int gltf_is_mat_id_attr(const char* name) {
+    if (!name) return 0;
+    return strcmp(name, "_MAT_ID") == 0;
+}
+
 static float gltf_compute_mat_emission(const cgltf_material* mat) {
     if (!mat) return 0.0f;
     float er = mat->emissive_factor[0];
@@ -125,6 +131,8 @@ static int gltf_extract_prim_accessors(const cgltf_primitive* prim, GltfPrimAcce
         else if (attr->type == cgltf_attribute_type_color) out->col = attr->data;
         else if (attr->type == cgltf_attribute_type_custom && gltf_is_emission_attr(attr->name)) {
             out->em = attr->data;
+        } else if (attr->type == cgltf_attribute_type_custom && gltf_is_mat_id_attr(attr->name)) {
+            out->mat = attr->data;
         }
     }
     if (!out->pos) return 0;
@@ -135,45 +143,45 @@ static int gltf_extract_prim_accessors(const cgltf_primitive* prim, GltfPrimAcce
 static void gltf_write_prim_vertices_accessor(const GltfPrimAccessors* acc, Vertex* outVerts, size_t* vertWriteIdx) {
     size_t count = acc->pos->count;
     for (size_t vIdx = 0; vIdx < count; ++vIdx) {
-        Vertex v;
-        memset(&v, 0, sizeof(Vertex));
-
-        float pos[3] = {0};
+        float pos[3] = {0.0f, 0.0f, 0.0f};
         cgltf_accessor_read_float(acc->pos, vIdx, pos, 3);
-        v.x = pos[0]; v.y = pos[1]; v.z = pos[2];
 
+        float n[3] = {0.0f, 1.0f, 0.0f};
         if (acc->norm) {
-            float n[3] = {0, 1, 0};
             cgltf_accessor_read_float(acc->norm, vIdx, n, 3);
-            v.nx = n[0]; v.ny = n[1]; v.nz = n[2];
-        } else {
-            v.ny = 1.0f;
         }
 
+        float uv[2] = {0.0f, 0.0f};
         if (acc->uv) {
-            float uv[2] = {0};
             cgltf_accessor_read_float(acc->uv, vIdx, uv, 2);
-            v.u = uv[0]; v.v = uv[1];
         }
 
+        float col[4] = {1.0f, 1.0f, 1.0f, 1.0f};
         if (acc->col) {
-            float col[4] = {1, 1, 1, 1};
             cgltf_accessor_read_float(acc->col, vIdx, col, 4);
-            v.r = col[0]; v.g = col[1]; v.b = col[2]; v.a = col[3];
-        } else {
-            v.r = 1; v.g = 1; v.b = 1;
-            v.a = (acc->uv != NULL) ? 0.0f : 1.0f;
         }
 
+        float emission = acc->matEmission;
         if (acc->em) {
-            float em[1] = {0};
+            float em[1] = {0.0f};
             cgltf_accessor_read_float(acc->em, vIdx, em, 1);
-            v.emission = em[0];
-        } else {
-            v.emission = acc->matEmission;
+            emission = em[0];
         }
 
-        outVerts[(*vertWriteIdx)++] = v;
+        uint8_t matId = acc->uv ? MAT_ATLAS : MAT_SOLID;
+        if (acc->mat) {
+            cgltf_uint mid = 0;
+            if (cgltf_accessor_read_uint(acc->mat, vIdx, &mid, 1)) {
+                matId = (mid < MAT_ID_COUNT) ? (uint8_t)mid : MAT_SOLID;
+            }
+        }
+
+        outVerts[(*vertWriteIdx)++] = vertex_make(
+            pos[0], pos[1], pos[2],
+            n[0], n[1], n[2],
+            uv[0], uv[1],
+            col[0], col[1], col[2], col[3],
+            emission, matId);
     }
 }
 
@@ -197,54 +205,83 @@ static const uint8_t* gltf_accessor_data_ptr(const cgltf_accessor* acc) {
 
 static void gltf_write_prim_vertices_direct(const GltfPrimAccessors* acc, Vertex* outVerts, size_t* vertWriteIdx) {
     size_t count = acc->pos->count;
-    const uint8_t* posBase = gltf_accessor_data_ptr(acc->pos);
-    const uint8_t* normBase = gltf_accessor_data_ptr(acc->norm);
-    const uint8_t* uvBase = gltf_accessor_data_ptr(acc->uv);
-    const uint8_t* colBase = gltf_accessor_data_ptr(acc->col);
-    const uint8_t* emBase = gltf_accessor_data_ptr(acc->em);
+    const int fastQuantized =
+        acc->pos->component_type == cgltf_component_type_r_32f &&
+        acc->norm && acc->norm->component_type == cgltf_component_type_r_8 && acc->norm->normalized &&
+        acc->uv && acc->uv->component_type == cgltf_component_type_r_16u && acc->uv->normalized &&
+        acc->col && acc->col->component_type == cgltf_component_type_r_8u && acc->col->normalized &&
+        acc->em && acc->em->component_type == cgltf_component_type_r_32f &&
+        acc->mat && acc->mat->component_type == cgltf_component_type_r_8u && !acc->mat->normalized;
 
-    size_t posStride = acc->pos->stride ? acc->pos->stride : sizeof(float) * 3;
-    size_t normStride = (acc->norm && acc->norm->stride) ? acc->norm->stride : sizeof(float) * 3;
-    size_t uvStride = (acc->uv && acc->uv->stride) ? acc->uv->stride : sizeof(float) * 2;
-    size_t colStride = (acc->col && acc->col->stride) ? acc->col->stride : sizeof(float) * 4;
-    size_t emStride = (acc->em && acc->em->stride) ? acc->em->stride : sizeof(float);
+    if (fastQuantized) {
+        const uint8_t* posBase = gltf_accessor_data_ptr(acc->pos);
+        const uint8_t* normBase = gltf_accessor_data_ptr(acc->norm);
+        const uint8_t* uvBase = gltf_accessor_data_ptr(acc->uv);
+        const uint8_t* colBase = gltf_accessor_data_ptr(acc->col);
+        const uint8_t* emBase = gltf_accessor_data_ptr(acc->em);
+        const uint8_t* matBase = gltf_accessor_data_ptr(acc->mat);
+
+        size_t posStride = acc->pos->stride ? acc->pos->stride : sizeof(float) * 3;
+        size_t normStride = acc->norm->stride ? acc->norm->stride : 3;
+        size_t uvStride = acc->uv->stride ? acc->uv->stride : sizeof(uint16_t) * 2;
+        size_t colStride = acc->col->stride ? acc->col->stride : 4;
+        size_t emStride = acc->em->stride ? acc->em->stride : sizeof(float);
+        size_t matStride = acc->mat->stride ? acc->mat->stride : 1;
+
+        for (size_t vIdx = 0; vIdx < count; ++vIdx) {
+            if ((vIdx & 0x7FFFF) == 0) {
+                SDL_PumpEvents();
+            }
+            const float* pos = (const float*)(posBase + vIdx * posStride);
+            const int8_t* norm = (const int8_t*)(normBase + vIdx * normStride);
+            const uint16_t* uv = (const uint16_t*)(uvBase + vIdx * uvStride);
+            const uint8_t* col = (const uint8_t*)(colBase + vIdx * colStride);
+            const float* em = (const float*)(emBase + vIdx * emStride);
+            const uint8_t* mid = (const uint8_t*)(matBase + vIdx * matStride);
+
+            Vertex* v = &outVerts[(*vertWriteIdx)++];
+            v->x = pos[0]; v->y = pos[1]; v->z = pos[2];
+            v->nx = norm[0]; v->ny = norm[1]; v->nz = norm[2]; v->n_pad = 0;
+            v->u = uv[0]; v->v = uv[1];
+            v->r = col[0]; v->g = col[1]; v->b = col[2]; v->a = col[3];
+            v->emission = em[0];
+            v->matId = mid[0];
+            v->pad[0] = 0; v->pad[1] = 0; v->pad[2] = 0;
+        }
+        return;
+    }
 
     for (size_t vIdx = 0; vIdx < count; ++vIdx) {
         if ((vIdx & 0x7FFFF) == 0) {
             SDL_PumpEvents();
         }
-        const float* pos = (const float*)(posBase + vIdx * posStride);
-        Vertex* v = &outVerts[(*vertWriteIdx)++];
-        v->x = pos[0]; v->y = pos[1]; v->z = pos[2];
-
-        if (normBase) {
-            const float* norm = (const float*)(normBase + vIdx * normStride);
-            v->nx = norm[0]; v->ny = norm[1]; v->nz = norm[2];
-        } else {
-            v->nx = 0.0f; v->ny = 1.0f; v->nz = 0.0f;
+        float pos[3] = {0.0f, 0.0f, 0.0f};
+        cgltf_accessor_read_float(acc->pos, vIdx, pos, 3);
+        float norm[3] = {0.0f, 1.0f, 0.0f};
+        if (acc->norm) cgltf_accessor_read_float(acc->norm, vIdx, norm, 3);
+        float uv[2] = {0.0f, 0.0f};
+        if (acc->uv) cgltf_accessor_read_float(acc->uv, vIdx, uv, 2);
+        float col[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        if (acc->col) cgltf_accessor_read_float(acc->col, vIdx, col, 4);
+        float emission = acc->matEmission;
+        if (acc->em) {
+            float em[1] = {0.0f};
+            cgltf_accessor_read_float(acc->em, vIdx, em, 1);
+            emission = em[0];
         }
-
-        if (uvBase) {
-            const float* uv = (const float*)(uvBase + vIdx * uvStride);
-            v->u = uv[0]; v->v = uv[1];
-        } else {
-            v->u = 0.0f; v->v = 0.0f;
+        uint8_t matId = acc->uv ? MAT_ATLAS : MAT_SOLID;
+        if (acc->mat) {
+            cgltf_uint mid = 0;
+            if (cgltf_accessor_read_uint(acc->mat, vIdx, &mid, 1)) {
+                matId = (mid < MAT_ID_COUNT) ? (uint8_t)mid : MAT_SOLID;
+            }
         }
-
-        if (colBase) {
-            const float* col = (const float*)(colBase + vIdx * colStride);
-            v->r = col[0]; v->g = col[1]; v->b = col[2]; v->a = col[3];
-        } else {
-            v->r = 1.0f; v->g = 1.0f; v->b = 1.0f;
-            v->a = (uvBase != NULL) ? 0.0f : 1.0f;
-        }
-
-        if (emBase) {
-            const float* em = (const float*)(emBase + vIdx * emStride);
-            v->emission = em[0];
-        } else {
-            v->emission = acc->matEmission;
-        }
+        outVerts[(*vertWriteIdx)++] = vertex_make(
+            pos[0], pos[1], pos[2],
+            norm[0], norm[1], norm[2],
+            uv[0], uv[1],
+            col[0], col[1], col[2], col[3],
+            emission, matId);
     }
 }
 

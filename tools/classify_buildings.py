@@ -18,6 +18,11 @@ import csv
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
+
 # Directorio raíz del proyecto
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Simple spatial grid index (sin dependencia de scipy)
@@ -157,7 +162,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'rolcar',
             'label': 'Rolcar / Refaccionaria Rogelio',
             'color': (0.04, 0.48, 0.20), # Verde Rolcar corporativo
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': True
         }
 
@@ -166,7 +171,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'oxxo',
             'label': 'OXXO / Tienda de Conveniencia',
             'color': (0.85, 0.15, 0.12), # Rojo OXXO corporativo
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': True
         }
 
@@ -175,7 +180,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'pharmacy',
             'label': 'Farmacia / Salud',
             'color': (0.15, 0.45, 0.85), # Azul farmacia
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': True
         }
 
@@ -184,7 +189,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'church',
             'label': 'Templo / Parroquia Religiosa',
             'color': (0.88, 0.82, 0.72), # Cantera clara
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': False
         }
 
@@ -193,7 +198,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'school',
             'label': 'Institución Educativa',
             'color': (0.82, 0.75, 0.45), # Amarillo/beige educativo
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': True
         }
 
@@ -202,7 +207,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'supermarket',
             'label': 'Supermercado / Gran Tienda',
             'color': (0.22, 0.65, 0.32), # Verde supermercado
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': True
         }
 
@@ -211,7 +216,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'government',
             'label': 'Edificio Gubernamental / Cívico',
             'color': (0.78, 0.68, 0.58), # Cantera rosa/gris
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': False
         }
 
@@ -223,7 +228,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'commercial_local',
             'label': f"Comercio: {name[:30]}",
             'color': (0.75, 0.72, 0.68),
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': True
         }
 
@@ -233,7 +238,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'industrial',
             'label': 'Nave Industrial / Bodega',
             'color': (0.70, 0.72, 0.75), # Gris lámina/metal
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': False
         }
 
@@ -242,7 +247,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
             'type': 'residence_2f',
             'label': 'Vivienda Residencial (2-3 Pisos)',
             'color': (0.84, 0.78, 0.68), # Tinte cálido
-            'matID': 1.0,
+            'matID': int(MatId.ATLAS),
             'has_sign': False
         }
 
@@ -251,7 +256,7 @@ def categorize_building(building_props, poly_area, height, osm_matches, denue_ma
         'type': 'residence_1f',
         'label': 'Vivienda Residencial (1 Piso)',
         'color': (0.80, 0.76, 0.70), # Tinte residencial estándar
-        'matID': 1.0,
+        'matID': int(MatId.ATLAS),
         'has_sign': False
     }
 

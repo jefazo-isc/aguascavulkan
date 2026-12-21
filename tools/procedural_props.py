@@ -6,9 +6,14 @@ procedural_props.py FASE 2b - Árboles visibles a 700m
 import math, random
 from topography_math import triangulate_2d
 from rolcar_vector import build_rolcar_storefront_geometry, build_rolcar_elevated_sign
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
 
-def make_cylinder(base_x, base_y, base_z, radius, height, segments=6, color=(0.2,0.2,0.2,1.0), uv_tile=None):
+def make_cylinder(base_x, base_y, base_z, radius, height, segments=6, color=(0.2,0.2,0.2,1.0), uv_tile=None, mat_id=int(MatId.SOLID)):
     verts=[]; top_y=base_y+height
+    col_rgba=(color[0], color[1], color[2], 1.0)
     for s in range(segments):
         a0=s*2.0*math.pi/segments; a1=(s+1)*2.0*math.pi/segments
         c0,s0=math.cos(a0),math.sin(a0); c1,s1=math.cos(a1),math.sin(a1)
@@ -26,12 +31,13 @@ def make_cylinder(base_x, base_y, base_z, radius, height, segments=6, color=(0.2
             uv0, uv1, uv2, uv3 = (u0, v1), (u1, v1), (u1, v0), (u0, v0)
         else:
             uv0, uv1, uv2, uv3 = (0,0), (0,0), (0,0), (0,0)
-        verts.append((p0,avg_n,uv0,color,0.0)); verts.append((p1,avg_n,uv1,color,0.0)); verts.append((p2,avg_n,uv2,color,0.0))
-        verts.append((p0,avg_n,uv0,color,0.0)); verts.append((p2,avg_n,uv2,color,0.0)); verts.append((p3,avg_n,uv3,color,0.0))
+        verts.append((p0,avg_n,uv0,col_rgba,0.0,mat_id)); verts.append((p1,avg_n,uv1,col_rgba,0.0,mat_id)); verts.append((p2,avg_n,uv2,col_rgba,0.0,mat_id))
+        verts.append((p0,avg_n,uv0,col_rgba,0.0,mat_id)); verts.append((p2,avg_n,uv2,col_rgba,0.0,mat_id)); verts.append((p3,avg_n,uv3,col_rgba,0.0,mat_id))
     return verts
 
-def make_box(cx,cy,cz,wx,wy,wz,color=(0.18,0.18,0.2,1.0),emission=0.0):
+def make_box(cx,cy,cz,wx,wy,wz,color=(0.18,0.18,0.2,1.0),emission=0.0,mat_id=int(MatId.SOLID)):
     verts=[]; hx,hy,hz=wx*0.5,wy*0.5,wz*0.5
+    col_rgba=(color[0], color[1], color[2], 1.0)
     faces=[([(cx-hx,cy-hy,cz+hz),(cx+hx,cy-hy,cz+hz),(cx+hx,cy+hy,cz+hz),(cx-hx,cy+hy,cz+hz)],(0,0,1)),
            ([(cx+hx,cy-hy,cz-hz),(cx-hx,cy-hy,cz-hz),(cx-hx,cy+hy,cz-hz),(cx+hx,cy+hy,cz-hz)],(0,0,-1)),
            ([(cx-hx,cy+hy,cz+hz),(cx+hx,cy+hy,cz+hz),(cx+hx,cy+hy,cz-hz),(cx-hx,cy+hy,cz-hz)],(0,1,0)),
@@ -39,8 +45,8 @@ def make_box(cx,cy,cz,wx,wy,wz,color=(0.18,0.18,0.2,1.0),emission=0.0):
            ([(cx+hx,cy-hy,cz+hz),(cx+hx,cy-hy,cz-hz),(cx+hx,cy+hy,cz-hz),(cx+hx,cy+hy,cz+hz)],(1,0,0)),
            ([(cx-hx,cy-hy,cz-hz),(cx-hx,cy-hy,cz+hz),(cx-hx,cy+hy,cz+hz),(cx-hx,cy+hy,cz-hz)],(-1,0,0))]
     for quad,norm in faces:
-        verts.append((quad[0],norm,(0,0),color,emission)); verts.append((quad[1],norm,(0,0),color,emission)); verts.append((quad[2],norm,(0,0),color,emission))
-        verts.append((quad[0],norm,(0,0),color,emission)); verts.append((quad[2],norm,(0,0),color,emission)); verts.append((quad[3],norm,(0,0),color,emission))
+        verts.append((quad[0],norm,(0,0),col_rgba,emission,mat_id)); verts.append((quad[1],norm,(0,0),col_rgba,emission,mat_id)); verts.append((quad[2],norm,(0,0),col_rgba,emission,mat_id))
+        verts.append((quad[0],norm,(0,0),col_rgba,emission,mat_id)); verts.append((quad[2],norm,(0,0),col_rgba,emission,mat_id)); verts.append((quad[3],norm,(0,0),col_rgba,emission,mat_id))
     return verts
 
 # ==============================================================================
@@ -154,7 +160,8 @@ def make_facade_uvs(p0, p1, height, category="residencial"):
     uv3 = (u0_tile, v0_tile + (v1 % 1.0) * 0.125)
     return uv0, uv1, uv2, uv3
 
-def make_icosahedron(cx, cy, cz, radius, color=(0.15, 0.55, 0.20, 1.0)):
+def make_icosahedron(cx, cy, cz, radius, color=(0.15, 0.55, 0.20, 1.0), mat_id=int(MatId.SOLID)):
+    col_rgba = (color[0], color[1], color[2], 1.0)
     # 12 vértices de un icosaedro regular
     t = (1.0 + math.sqrt(5.0)) / 2.0
     v_raw = [
@@ -188,16 +195,17 @@ def make_icosahedron(cx, cy, cz, radius, color=(0.15, 0.55, 0.20, 1.0)):
         nlen = math.hypot(nx, math.hypot(ny, nz)) or 1.0
         norm = (nx/nlen, ny/nlen, nz/nlen)
         
-        result.append((p0, norm, (0,0), color, 0.0))
-        result.append((p1, norm, (0,0), color, 0.0))
-        result.append((p2, norm, (0,0), color, 0.0))
+        result.append((p0, norm, (0,0), col_rgba, 0.0, mat_id))
+        result.append((p1, norm, (0,0), col_rgba, 0.0, mat_id))
+        result.append((p2, norm, (0,0), col_rgba, 0.0, mat_id))
     return result
 
 def make_shadow_disc(cx, gy, cz, radius, opacity=0.45):
     # Disco de sombra proyectada en el suelo bajo el árbol
     verts = []
     norm = (0.0, 1.0, 0.0)
-    shadow_col = (0.05, 0.08, 0.05, 0.6)  # matID 0.6
+    shadow_col = (0.05, 0.08, 0.05, 1.0)
+    mat_id = int(MatId.SHADOW)
     y = gy + 0.02
     segments = 8
     for s in range(segments):
@@ -206,9 +214,9 @@ def make_shadow_disc(cx, gy, cz, radius, opacity=0.45):
         p0 = (cx, y, cz)
         p1 = (cx + radius * math.cos(a0), y, cz + radius * math.sin(a0))
         p2 = (cx + radius * math.cos(a1), y, cz + radius * math.sin(a1))
-        verts.append((p0, norm, (0,0), shadow_col, 0.0))
-        verts.append((p1, norm, (0,0), shadow_col, 0.0))
-        verts.append((p2, norm, (0,0), shadow_col, 0.0))
+        verts.append((p0, norm, (0,0), shadow_col, 0.0, mat_id))
+        verts.append((p1, norm, (0,0), shadow_col, 0.0, mat_id))
+        verts.append((p2, norm, (0,0), shadow_col, 0.0, mat_id))
     return verts
 
 def make_tree_3d(cx, gy, cz, radius=2.2, species=0, debug_beacon=False):
@@ -219,79 +227,75 @@ def make_tree_3d(cx, gy, cz, radius=2.2, species=0, debug_beacon=False):
     # 2. Tronco cilíndrico
     trunk_h = 3.5 + random.random() * 1.2
     trunk_r = 0.28 + random.random() * 0.06
-    trunk_col = (0.28 + random.uniform(-0.04, 0.04), 0.18 + random.uniform(-0.03, 0.03), 0.11, 0.7) # matID 0.7
-    verts.extend(make_cylinder(cx, gy, cz, trunk_r, trunk_h, segments=6, color=trunk_col, uv_tile=(6, 1)))
+    trunk_col = (0.28 + random.uniform(-0.04, 0.04), 0.18 + random.uniform(-0.03, 0.03), 0.11, 1.0)
+    verts.extend(make_cylinder(cx, gy, cz, trunk_r, trunk_h, segments=6, color=trunk_col, uv_tile=(6, 1), mat_id=int(MatId.TREE_TRUNK)))
     
     crown_center_y = gy + trunk_h + radius * 0.75
 
     # 3. Variación de Especies (Fresno, Jacaranda verde/púrpura, Encino, Pirul, Olivo)
-    # Paletas de color con ligera variación aleatoria por cada árbol
     var_r = random.uniform(-0.03, 0.03)
     var_g = random.uniform(-0.04, 0.04)
     var_b = random.uniform(-0.03, 0.03)
     
     sp_type = species % 4
     if sp_type == 0:  # Fresno / Árbol templado (verde brillante natural)
-        base_leaf = (0.16 + var_r, 0.54 + var_g, 0.18 + var_b, 0.8) # matID 0.8
+        base_leaf = (0.16 + var_r, 0.54 + var_g, 0.18 + var_b, 1.0)
     elif sp_type == 1:  # Encino / Árbol frondoso oscuro (verde bosque)
-        base_leaf = (0.10 + var_r, 0.42 + var_g, 0.15 + var_b, 0.8)
+        base_leaf = (0.10 + var_r, 0.42 + var_g, 0.15 + var_b, 1.0)
     elif sp_type == 2:  # Pirul / Olivo (verde oliva/calidez mexicana)
-        base_leaf = (0.28 + var_r, 0.48 + var_g, 0.16 + var_b, 0.8)
+        base_leaf = (0.28 + var_r, 0.48 + var_g, 0.16 + var_b, 1.0)
     else:  # Jacaranda florecida (púrpura/violeta característico de región)
-        base_leaf = (0.42 + var_r, 0.22 + var_g, 0.58 + var_b, 0.8)
+        base_leaf = (0.42 + var_r, 0.22 + var_g, 0.58 + var_b, 1.0)
 
     # 4. Copa Icosaedro Low-Poly con sombreado de follaje (capas superior e inferior)
-    top_leaf = (base_leaf[0] * 1.15, base_leaf[1] * 1.12, base_leaf[2] * 1.10, 0.8)
-    bottom_leaf = (base_leaf[0] * 0.75, base_leaf[1] * 0.75, base_leaf[2] * 0.75, 0.8)
+    top_leaf = (base_leaf[0] * 1.15, base_leaf[1] * 1.12, base_leaf[2] * 1.10, 1.0)
+    bottom_leaf = (base_leaf[0] * 0.75, base_leaf[1] * 0.75, base_leaf[2] * 0.75, 1.0)
 
-    # Copa base
-    verts.extend(make_icosahedron(cx, crown_center_y, cz, radius=radius, color=base_leaf))
-    # Copa superior soleada
-    verts.extend(make_icosahedron(cx, crown_center_y + radius * 0.45, cz, radius=radius * 0.72, color=top_leaf))
-    # Base inferior en sombra propia del follaje
-    verts.extend(make_icosahedron(cx, crown_center_y - radius * 0.35, cz, radius=radius * 0.65, color=bottom_leaf))
+    leaf_mat = int(MatId.TREE_FOLIAGE)
+    verts.extend(make_icosahedron(cx, crown_center_y, cz, radius=radius, color=base_leaf, mat_id=leaf_mat))
+    verts.extend(make_icosahedron(cx, crown_center_y + radius * 0.45, cz, radius=radius * 0.72, color=top_leaf, mat_id=leaf_mat))
+    verts.extend(make_icosahedron(cx, crown_center_y - radius * 0.35, cz, radius=radius * 0.65, color=bottom_leaf, mat_id=leaf_mat))
 
     return verts
 
 def make_grass_patch(cx,gy,cz,size=2.0):
     norm=(0.0,1.0,0.0)
-    col=(0.24,0.55,0.24,0.8) # matID 0.8
+    col=(0.24,0.55,0.24,1.0)
+    mat_id=int(MatId.TREE_FOLIAGE)
     h=size*0.5
     q0=(cx-h,gy+0.01,cz-h); q1=(cx+h,gy+0.01,cz-h); q2=(cx+h,gy+0.01,cz+h); q3=(cx-h,gy+0.01,cz+h)
-    return [(q0,norm,(0,0),col,0.0),(q1,norm,(0,0),col,0.0),(q2,norm,(0,0),col,0.0),(q0,norm,(0,0),col,0.0),(q2,norm,(0,0),col,0.0),(q3,norm,(0,0),col,0.0)]
+    return [(q0,norm,(0,0),col,0.0,mat_id),(q1,norm,(0,0),col,0.0,mat_id),(q2,norm,(0,0),col,0.0,mat_id),(q0,norm,(0,0),col,0.0,mat_id),(q2,norm,(0,0),col,0.0,mat_id),(q3,norm,(0,0),col,0.0,mat_id)]
 
 def make_traffic_signal_3d(sig_id,inter_id,phase_group,x,ground_y,z,dir_angle=0.0,street_name=""):
-    verts=[]; metal_color=(0.2,0.22,0.24,0.95); housing_color=(0.12,0.12,0.13,0.95) # matID 0.95
-    post_height=5.2; verts.extend(make_cylinder(x,ground_y,z,0.09,post_height,segments=6,color=metal_color))
+    verts=[]; metal_color=(0.2,0.22,0.24,1.0); housing_color=(0.12,0.12,0.13,1.0); mat_id=int(MatId.STREET)
+    post_height=5.2; verts.extend(make_cylinder(x,ground_y,z,0.09,post_height,segments=6,color=metal_color,mat_id=mat_id))
     arm_length=3.2; ca=math.cos(dir_angle); sa=math.sin(dir_angle)
     head_x=x+arm_length*ca; head_z=z+arm_length*sa; head_y=ground_y+post_height-0.2
     
     # Cabeza del semáforo (luces)
-    verts.extend(make_box(head_x,head_y,head_z,0.35,0.95,0.28,color=housing_color))
-    lens_info={}; lens_configs=[("red",head_y+0.30,(1.0,0.1,0.1,0.95)),("amber",head_y,(1.0,0.75,0.0,0.95)),("green",head_y-0.30,(0.0,1.0,0.4,0.95))]
+    verts.extend(make_box(head_x,head_y,head_z,0.35,0.95,0.28,color=housing_color,mat_id=mat_id))
+    lens_info={}; lens_configs=[("red",head_y+0.30,(1.0,0.1,0.1,1.0)),("amber",head_y,(1.0,0.75,0.0,1.0)),("green",head_y-0.30,(0.0,1.0,0.4,1.0))]
     for name,ly,col in lens_configs:
         start_idx=len(verts); rad=0.10; norm=(ca,0.0,sa)
         p_front_x=head_x+0.15*ca; p_front_z=head_z+0.15*sa; p_perp_x=-sa*rad; p_perp_z=ca*rad
         q0=(p_front_x-p_perp_x,ly-rad,p_front_z-p_perp_z); q1=(p_front_x+p_perp_x,ly-rad,p_front_z+p_perp_z); q2=(p_front_x+p_perp_x,ly+rad,p_front_z+p_perp_z); q3=(p_front_x-p_perp_x,ly+rad,p_front_z-p_perp_z)
-        verts.append((q0,norm,(0,0),col,0.0)); verts.append((q1,norm,(0,0),col,0.0)); verts.append((q2,norm,(0,0),col,0.0))
-        verts.append((q0,norm,(0,0),col,0.0)); verts.append((q2,norm,(0,0),col,0.0)); verts.append((q3,norm,(0,0),col,0.0))
+        verts.append((q0,norm,(0,0),col,0.0,mat_id)); verts.append((q1,norm,(0,0),col,0.0,mat_id)); verts.append((q2,norm,(0,0),col,0.0,mat_id))
+        verts.append((q0,norm,(0,0),col,0.0,mat_id)); verts.append((q2,norm,(0,0),col,0.0,mat_id)); verts.append((q3,norm,(0,0),col,0.0,mat_id))
         lens_info[name]={"start":start_idx,"count":6}
 
     # Letrero Verde Vía Superior en el brazo del semáforo
-    sign_green = (0.05, 0.48, 0.22, 0.95)
-    sign_border = (0.95, 0.95, 0.95, 0.95)
+    sign_green = (0.05, 0.48, 0.22, 1.0)
+    sign_border = (0.95, 0.95, 0.95, 1.0)
     sign_x = x + (arm_length * 0.55) * ca
     sign_z = z + (arm_length * 0.55) * sa
     sign_y = head_y + 0.45
-    # Placa verde
-    verts.extend(make_box(sign_x, sign_y, sign_z, 1.4, 0.45, 0.08, color=sign_green))
-    # Borde blanco
-    verts.extend(make_box(sign_x, sign_y, sign_z, 1.44, 0.49, 0.06, color=sign_border))
+    verts.extend(make_box(sign_x, sign_y, sign_z, 1.4, 0.45, 0.08, color=sign_green, mat_id=mat_id))
+    verts.extend(make_box(sign_x, sign_y, sign_z, 1.44, 0.49, 0.06, color=sign_border, mat_id=mat_id))
 
     metadata={"id":sig_id,"intersection":inter_id,"phase":phase_group,"x":head_x,"y":head_y,"z":head_z,"dir_angle":round(float(dir_angle),4),"lenses":lens_info,"street_name":street_name}
     return verts,metadata
 
-def make_oriented_box(cx, cy, cz, length, height, thickness, dir_w, norm_n, color=(0.85, 0.78, 0.10, 0.95), emission=0.0):
+def make_oriented_box(cx, cy, cz, length, height, thickness, dir_w, norm_n, color=(0.85, 0.78, 0.10, 1.0), emission=0.0, mat_id=int(MatId.STREET)):
     """
     Crea una caja 3D orientada a lo largo del vector de dirección de la pared (dir_w)
     y con su cara exterior orientada según la normal de la fachada (norm_n).
@@ -337,13 +341,14 @@ def make_oriented_box(cx, cy, cz, length, height, thickness, dir_w, norm_n, colo
     ]
 
     verts = []
+    col_rgba = (color[0], color[1], color[2], 1.0)
     for quad, norm in faces:
-        verts.append((quad[0], norm, (0, 0), color, emission))
-        verts.append((quad[1], norm, (0, 0), color, emission))
-        verts.append((quad[2], norm, (0, 0), color, emission))
-        verts.append((quad[0], norm, (0, 0), color, emission))
-        verts.append((quad[2], norm, (0, 0), color, emission))
-        verts.append((quad[3], norm, (0, 0), color, emission))
+        verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
+        verts.append((quad[1], norm, (0, 0), col_rgba, emission, mat_id))
+        verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
+        verts.append((quad[0], norm, (0, 0), col_rgba, emission, mat_id))
+        verts.append((quad[2], norm, (0, 0), col_rgba, emission, mat_id))
+        verts.append((quad[3], norm, (0, 0), col_rgba, emission, mat_id))
     return verts
 
 # --- DICCIONARIO DE TRAZOS VECTORIALES 3D PARA NOMENCLATURA VIAL URBANA ---
@@ -417,8 +422,10 @@ def format_street_name_for_sign(name):
         s = s[:26]
     return s
 
-def render_text_quads_3d(text, center_pos, dir_w, norm_n, max_w, base_w, base_h, base_sp, color=(0.04, 0.04, 0.04, 0.95)):
+def render_text_quads_3d(text, center_pos, dir_w, norm_n, max_w, base_w, base_h, base_sp, color=(0.04, 0.04, 0.04, 1.0)):
     verts = []
+    col_rgba = (color[0], color[1], color[2], 1.0)
+    mat_id = int(MatId.STREET)
     text = text.upper().strip()
     n = len(text)
     if n == 0: return verts
@@ -452,12 +459,12 @@ def render_text_quads_3d(text, center_pos, dir_w, norm_n, max_w, base_w, base_h,
             v0 = (y0 - 0.5) * char_h
             v1 = (y1 - 0.5) * char_h
             q0 = get_pos(u0, v0); q1 = get_pos(u1, v0); q2 = get_pos(u1, v1); q3 = get_pos(u0, v1)
-            verts.append((q0, norm_3d, (0, 0), color, 0.0))
-            verts.append((q1, norm_3d, (0, 0), color, 0.0))
-            verts.append((q2, norm_3d, (0, 0), color, 0.0))
-            verts.append((q0, norm_3d, (0, 0), color, 0.0))
-            verts.append((q2, norm_3d, (0, 0), color, 0.0))
-            verts.append((q3, norm_3d, (0, 0), color, 0.0))
+            verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+            verts.append((q1, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+            verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+            verts.append((q0, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+            verts.append((q2, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
+            verts.append((q3, norm_3d, (0, 0), col_rgba, 0.0, mat_id))
         curr_u += char_w + sp
     return verts
 
@@ -474,19 +481,20 @@ def make_facade_street_plate_3d(px, py, pz, length, dir_w, norm_n,
     - Centro: Nombre real de la calle + flecha vial de sentido
     - Pie: Código Postal (C.P.) + Estado
     """
-    sign_yellow = (0.92, 0.82, 0.10, 0.95)
-    sign_border = (0.04, 0.04, 0.04, 0.95)
+    sign_yellow = (0.92, 0.82, 0.10, 1.0)
+    sign_border = (0.04, 0.04, 0.04, 1.0)
+    street_mat = int(MatId.STREET)
     plate_h = 0.28
     plate_th = 0.02
 
     verts = []
     # 1. Marco negro posterior pegado a la fachada
-    verts.extend(make_oriented_box(px, py, pz, length + 0.04, plate_h + 0.04, 0.015, dir_w, norm_n, color=sign_border))
+    verts.extend(make_oriented_box(px, py, pz, length + 0.04, plate_h + 0.04, 0.015, dir_w, norm_n, color=sign_border, mat_id=street_mat))
 
     # 2. Cara amarilla frontal ligeramente salida
     fx = px + 0.012 * norm_n[0]
     fz = pz + 0.012 * norm_n[1]
-    verts.extend(make_oriented_box(fx, py, fz, length, plate_h, plate_th, dir_w, norm_n, color=sign_yellow))
+    verts.extend(make_oriented_box(fx, py, fz, length, plate_h, plate_th, dir_w, norm_n, color=sign_yellow, mat_id=street_mat))
 
     # Posición frontal de superficie para textos y ribetes
     front_pos = (fx + 0.011 * norm_n[0], py, fz + 0.011 * norm_n[1])
@@ -513,12 +521,12 @@ def make_facade_street_plate_3d(px, py, pz, length, dir_w, norm_n,
         (hw_in - line_t, -hh_in, hw_in, hh_in)        # Barra derecha
     ]:
         q0, q1, q2, q3 = get_quad_pts(bar[0], bar[1], bar[2], bar[3])
-        verts.append((q0, norm_3d, (0, 0), sign_border, 0.0))
-        verts.append((q1, norm_3d, (0, 0), sign_border, 0.0))
-        verts.append((q2, norm_3d, (0, 0), sign_border, 0.0))
-        verts.append((q0, norm_3d, (0, 0), sign_border, 0.0))
-        verts.append((q2, norm_3d, (0, 0), sign_border, 0.0))
-        verts.append((q3, norm_3d, (0, 0), sign_border, 0.0))
+        verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+        verts.append((q1, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+        verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+        verts.append((q0, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+        verts.append((q2, norm_3d, (0, 0), sign_border, 0.0, street_mat))
+        verts.append((q3, norm_3d, (0, 0), sign_border, 0.0, street_mat))
 
     # 4. Línea Superior: Delegación Municipal y Colonia
     clean_del = delegacion.upper()
@@ -613,10 +621,11 @@ def make_sidewalk_3d(sp0_x, sp0_z, sp1_x, sp1_z, y0, y1, half_w,
     """
     verts = []
     norm_up = (0.0, 1.0, 0.0)
-    sidewalk_col = (0.58, 0.56, 0.54, 0.95) # Concreto natural peatonal (tono realista, no sobreexpuesto)
-    col_red = (0.85, 0.14, 0.12, 0.95)      # Rojo: Prohibido estacionar / esquinas
-    col_yellow = (0.90, 0.80, 0.10, 0.95)   # Amarillo: Carga y descarga
-    col_gray = (0.52, 0.50, 0.48, 0.95)     # Gris: Guarnición de concreto natural
+    street_mat = int(MatId.STREET)
+    sidewalk_col = (0.58, 0.56, 0.54, 1.0) # Concreto natural peatonal
+    col_red = (0.85, 0.14, 0.12, 1.0)      # Rojo: Prohibido estacionar / esquinas
+    col_yellow = (0.90, 0.80, 0.10, 1.0)   # Amarillo: Carga y descarga
+    col_gray = (0.52, 0.50, 0.48, 1.0)     # Gris: Guarnición de concreto natural
 
     # Soporte compatible para llamadas heredadas con escalares px_norm, pz_norm
     if isinstance(norm0, (int, float)):
@@ -668,12 +677,12 @@ def make_sidewalk_3d(sp0_x, sp0_z, sp1_x, sp1_z, y0, y1, half_w,
         sw_r1_bottom = (sp1_x + (half_w + sidewalk_w) * nx1, y1, sp1_z + (half_w + sidewalk_w) * nz1)
 
         # 1. Superficie plana de banqueta derecha (walkable top)
-        verts.append((sw_r0_inner, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r0_outer, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r1_outer, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r0_inner, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r1_outer, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r1_inner, norm_up, (0,0), sidewalk_col, 0.0))
+        verts.append((sw_r0_inner, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r0_outer, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r1_outer, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r0_inner, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r1_outer, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r1_inner, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
 
         # 2. Cara vertical de guarnición derecha (hacia la calle, dirección -norm)
         avg_nx_r = -0.5 * (nx0 + nx1)
@@ -684,41 +693,41 @@ def make_sidewalk_3d(sp0_x, sp0_z, sp1_x, sp1_z, y0, y1, half_w,
         else:
             norm_curb_r = (-nx0, 0.0, -nz0)
 
-        verts.append((sw_r0_street, norm_curb_r, (0,0), curb_col_r, 0.0))
-        verts.append((sw_r0_inner,  norm_curb_r, (0,0), curb_col_r, 0.0))
-        verts.append((sw_r1_inner,  norm_curb_r, (0,0), curb_col_r, 0.0))
-        verts.append((sw_r0_street, norm_curb_r, (0,0), curb_col_r, 0.0))
-        verts.append((sw_r1_inner,  norm_curb_r, (0,0), curb_col_r, 0.0))
-        verts.append((sw_r1_street, norm_curb_r, (0,0), curb_col_r, 0.0))
+        verts.append((sw_r0_street, norm_curb_r, (0,0), curb_col_r, 0.0, street_mat))
+        verts.append((sw_r0_inner,  norm_curb_r, (0,0), curb_col_r, 0.0, street_mat))
+        verts.append((sw_r1_inner,  norm_curb_r, (0,0), curb_col_r, 0.0, street_mat))
+        verts.append((sw_r0_street, norm_curb_r, (0,0), curb_col_r, 0.0, street_mat))
+        verts.append((sw_r1_inner,  norm_curb_r, (0,0), curb_col_r, 0.0, street_mat))
+        verts.append((sw_r1_street, norm_curb_r, (0,0), curb_col_r, 0.0, street_mat))
 
         # 3. Muro posterior exterior (hacia predios/fachadas, dirección +norm)
         norm_back_r = (-norm_curb_r[0], 0.0, -norm_curb_r[2])
-        verts.append((sw_r0_outer,  norm_back_r, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r0_bottom, norm_back_r, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r1_bottom, norm_back_r, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r0_outer,  norm_back_r, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r1_bottom, norm_back_r, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_r1_outer,  norm_back_r, (0,0), sidewalk_col, 0.0))
+        verts.append((sw_r0_outer,  norm_back_r, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r0_bottom, norm_back_r, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r1_bottom, norm_back_r, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r0_outer,  norm_back_r, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r1_bottom, norm_back_r, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_r1_outer,  norm_back_r, (0,0), sidewalk_col, 0.0, street_mat))
 
         # 4. Tapa vertical inicial si inicia banqueta (facing -fwd)
         if cap_start_r:
             norm_cap_start = (-fdx, 0.0, -fdz)
-            verts.append((sw_r0_street, norm_cap_start, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r0_bottom, norm_cap_start, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r0_outer,  norm_cap_start, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r0_street, norm_cap_start, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r0_outer,  norm_cap_start, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r0_inner,  norm_cap_start, (0,0), curb_col_r, 0.0))
+            verts.append((sw_r0_street, norm_cap_start, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r0_bottom, norm_cap_start, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r0_outer,  norm_cap_start, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r0_street, norm_cap_start, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r0_outer,  norm_cap_start, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r0_inner,  norm_cap_start, (0,0), curb_col_r, 0.0, street_mat))
 
         # 5. Tapa vertical final si termina banqueta (facing +fwd)
         if cap_end_r:
             norm_cap_end = (fdx, 0.0, fdz)
-            verts.append((sw_r1_street, norm_cap_end, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r1_inner,  norm_cap_end, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r1_outer,  norm_cap_end, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r1_street, norm_cap_end, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r1_outer,  norm_cap_end, (0,0), curb_col_r, 0.0))
-            verts.append((sw_r1_bottom, norm_cap_end, (0,0), curb_col_r, 0.0))
+            verts.append((sw_r1_street, norm_cap_end, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r1_inner,  norm_cap_end, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r1_outer,  norm_cap_end, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r1_street, norm_cap_end, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r1_outer,  norm_cap_end, (0,0), curb_col_r, 0.0, street_mat))
+            verts.append((sw_r1_bottom, norm_cap_end, (0,0), curb_col_r, 0.0, street_mat))
 
     if gen_left:
         # Vértices lado izquierdo
@@ -733,12 +742,12 @@ def make_sidewalk_3d(sp0_x, sp0_z, sp1_x, sp1_z, y0, y1, half_w,
         sw_l1_bottom = (sp1_x - (half_w + sidewalk_w) * nx1, y1, sp1_z - (half_w + sidewalk_w) * nz1)
 
         # 1. Superficie plana de banqueta izquierda
-        verts.append((sw_l0_outer, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l0_inner, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l1_inner, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l0_outer, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l1_inner, norm_up, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l1_outer, norm_up, (0,0), sidewalk_col, 0.0))
+        verts.append((sw_l0_outer, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l0_inner, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l1_inner, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l0_outer, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l1_inner, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l1_outer, norm_up, (0,0), sidewalk_col, 0.0, street_mat))
 
         # 2. Cara vertical de guarnición izquierda (hacia la calle, dirección +norm)
         avg_nx_l = 0.5 * (nx0 + nx1)
@@ -749,53 +758,53 @@ def make_sidewalk_3d(sp0_x, sp0_z, sp1_x, sp1_z, y0, y1, half_w,
         else:
             norm_curb_l = (nx0, 0.0, nz0)
 
-        verts.append((sw_l0_inner,  norm_curb_l, (0,0), curb_col_l, 0.0))
-        verts.append((sw_l0_street, norm_curb_l, (0,0), curb_col_l, 0.0))
-        verts.append((sw_l1_street, norm_curb_l, (0,0), curb_col_l, 0.0))
-        verts.append((sw_l0_inner,  norm_curb_l, (0,0), curb_col_l, 0.0))
-        verts.append((sw_l1_street, norm_curb_l, (0,0), curb_col_l, 0.0))
-        verts.append((sw_l1_inner,  norm_curb_l, (0,0), curb_col_l, 0.0))
+        verts.append((sw_l0_inner,  norm_curb_l, (0,0), curb_col_l, 0.0, street_mat))
+        verts.append((sw_l0_street, norm_curb_l, (0,0), curb_col_l, 0.0, street_mat))
+        verts.append((sw_l1_street, norm_curb_l, (0,0), curb_col_l, 0.0, street_mat))
+        verts.append((sw_l0_inner,  norm_curb_l, (0,0), curb_col_l, 0.0, street_mat))
+        verts.append((sw_l1_street, norm_curb_l, (0,0), curb_col_l, 0.0, street_mat))
+        verts.append((sw_l1_inner,  norm_curb_l, (0,0), curb_col_l, 0.0, street_mat))
 
         # 3. Muro posterior exterior (hacia predios/fachadas, dirección -norm)
         norm_back_l = (-norm_curb_l[0], 0.0, -norm_curb_l[2])
-        verts.append((sw_l0_bottom, norm_back_l, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l0_outer,  norm_back_l, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l1_outer,  norm_back_l, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l0_bottom, norm_back_l, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l1_outer,  norm_back_l, (0,0), sidewalk_col, 0.0))
-        verts.append((sw_l1_bottom, norm_back_l, (0,0), sidewalk_col, 0.0))
+        verts.append((sw_l0_bottom, norm_back_l, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l0_outer,  norm_back_l, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l1_outer,  norm_back_l, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l0_bottom, norm_back_l, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l1_outer,  norm_back_l, (0,0), sidewalk_col, 0.0, street_mat))
+        verts.append((sw_l1_bottom, norm_back_l, (0,0), sidewalk_col, 0.0, street_mat))
 
         # 4. Tapa vertical inicial si inicia banqueta (facing -fwd)
         if cap_start_l:
             norm_cap_start = (-fdx, 0.0, -fdz)
-            verts.append((sw_l0_bottom, norm_cap_start, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l0_street, norm_cap_start, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l0_inner,  norm_cap_start, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l0_bottom, norm_cap_start, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l0_inner,  norm_cap_start, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l0_outer,  norm_cap_start, (0,0), curb_col_l, 0.0))
+            verts.append((sw_l0_bottom, norm_cap_start, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l0_street, norm_cap_start, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l0_inner,  norm_cap_start, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l0_bottom, norm_cap_start, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l0_inner,  norm_cap_start, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l0_outer,  norm_cap_start, (0,0), curb_col_l, 0.0, street_mat))
 
         # 5. Tapa vertical final si termina banqueta (facing +fwd)
         if cap_end_l:
             norm_cap_end = (fdx, 0.0, fdz)
-            verts.append((sw_l1_inner,  norm_cap_end, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l1_street, norm_cap_end, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l1_bottom, norm_cap_end, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l1_inner,  norm_cap_end, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l1_bottom, norm_cap_end, (0,0), curb_col_l, 0.0))
-            verts.append((sw_l1_outer,  norm_cap_end, (0,0), curb_col_l, 0.0))
+            verts.append((sw_l1_inner,  norm_cap_end, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l1_street, norm_cap_end, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l1_bottom, norm_cap_end, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l1_inner,  norm_cap_end, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l1_bottom, norm_cap_end, (0,0), curb_col_l, 0.0, street_mat))
+            verts.append((sw_l1_outer,  norm_cap_end, (0,0), curb_col_l, 0.0, street_mat))
     
     return verts
 
 def make_zebra_crossing_3d(cx,ground_y,cz,road_dir_angle,road_width=8.0):
     verts=[]; stripe_w=0.50; stripe_len=3.60; gap=0.50; num_stripes=int(max(3,(road_width-1.0)/(stripe_w+gap)))
-    ca=math.cos(road_dir_angle); sa=math.sin(road_dir_angle); px=-sa; pz=ca; y=ground_y+0.02; white_col=(0.95,0.95,0.95,0.95); norm=(0.0,1.0,0.0) # matID 0.95
+    ca=math.cos(road_dir_angle); sa=math.sin(road_dir_angle); px=-sa; pz=ca; y=ground_y+0.02; white_col=(0.95,0.95,0.95,1.0); norm=(0.0,1.0,0.0); mat_id=int(MatId.STREET)
     total_span=(num_stripes-1)*(stripe_w+gap); start_offset=-total_span*0.5
     for i in range(num_stripes):
         off=start_offset+i*(stripe_w+gap); scx=cx+off*px; scz=cz+off*pz; hw=stripe_w*0.5; hl=stripe_len*0.5
         q0=(scx-hl*ca-hw*px,y,scz-hl*sa-hw*pz); q1=(scx+hl*ca-hw*px,y,scz+hl*sa-hw*pz); q2=(scx+hl*ca+hw*px,y,scz+hl*sa+hw*pz); q3=(scx-hl*ca+hw*px,y,scz-hl*sa+hw*pz)
-        verts.append((q0,norm,(0.0,0.0),white_col,0.0)); verts.append((q1,norm,(1.0,0.0),white_col,0.0)); verts.append((q2,norm,(1.0,1.0),white_col,0.0))
-        verts.append((q0,norm,(0.0,0.0),white_col,0.0)); verts.append((q2,norm,(1.0,1.0),white_col,0.0)); verts.append((q3,norm,(0.0,1.0),white_col,0.0))
+        verts.append((q0,norm,(0.0,0.0),white_col,0.0,mat_id)); verts.append((q1,norm,(1.0,0.0),white_col,0.0,mat_id)); verts.append((q2,norm,(1.0,1.0),white_col,0.0,mat_id))
+        verts.append((q0,norm,(0.0,0.0),white_col,0.0,mat_id)); verts.append((q2,norm,(1.0,1.0),white_col,0.0,mat_id)); verts.append((q3,norm,(0.0,1.0),white_col,0.0,mat_id))
     return verts
 
 def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.78),wall_color_override=None,category="residencial",x0_map=0,z0_map=0,x1_map=1,z1_map=1):
@@ -804,11 +813,13 @@ def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.7
     ground_heights=[get_elevation_func(p[0],p[1]) for p in polygon]
     base_y=min(ground_heights); roof_y=base_y+height
     roof_indices=triangulate_2d(polygon); norm_up=(0.0,1.0,0.0)
-    roof_col_rgba=(roof_color[0]*0.9,roof_color[1]*0.9,roof_color[2]*0.9,0.35)
+    roof_col_rgba=(roof_color[0]*0.9,roof_color[1]*0.9,roof_color[2]*0.9,1.0)
+    roof_mat=int(MatId.ROOF)
+    atlas_mat=int(MatId.ATLAS)
     for i0,i1,i2 in roof_indices:
         for idx in (i0,i1,i2):
             px,pz=polygon[idx]; u=(px-x0_map)/max(1.0,(x1_map-x0_map)); v=(pz-z0_map)/max(1.0,(z1_map-z0_map))
-            verts.append(((px,roof_y,pz),norm_up,(u,v),roof_col_rgba,0.0))
+            verts.append(((px,roof_y,pz),norm_up,(u,v),roof_col_rgba,0.0,roof_mat))
 
     # Identificación de tipología arquitectónica mexicana
     c_lower = str(category).lower()
@@ -949,12 +960,12 @@ def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.7
             q3 = (b_p0_x, gf_top_y0, b_p0_z)
 
             uv0, uv1, uv2, uv3 = get_atlas_uvs(gf_cat)
-            verts.append((q0, wall_norm, uv0, gf_color, 0.0))
-            verts.append((q1, wall_norm, uv1, gf_color, 0.0))
-            verts.append((q2, wall_norm, uv2, gf_color, 0.0))
-            verts.append((q0, wall_norm, uv0, gf_color, 0.0))
-            verts.append((q2, wall_norm, uv2, gf_color, 0.0))
-            verts.append((q3, wall_norm, uv3, gf_color, 0.0))
+            verts.append((q0, wall_norm, uv0, gf_color, 0.0, atlas_mat))
+            verts.append((q1, wall_norm, uv1, gf_color, 0.0, atlas_mat))
+            verts.append((q2, wall_norm, uv2, gf_color, 0.0, atlas_mat))
+            verts.append((q0, wall_norm, uv0, gf_color, 0.0, atlas_mat))
+            verts.append((q2, wall_norm, uv2, gf_color, 0.0, atlas_mat))
+            verts.append((q3, wall_norm, uv3, gf_color, 0.0, atlas_mat))
 
             # Geometría de Plantas Superiores (Upper Floor) si es multi-piso
             if is_multi_story:
@@ -964,12 +975,12 @@ def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.7
                 uq3 = (b_p0_x, roof_y, b_p0_z)
 
                 uuv0, uuv1, uuv2, uuv3 = get_atlas_uvs(uf_cat)
-                verts.append((uq0, wall_norm, uuv0, uf_color, 0.0))
-                verts.append((uq1, wall_norm, uuv1, uf_color, 0.0))
-                verts.append((uq2, wall_norm, uuv2, uf_color, 0.0))
-                verts.append((uq0, wall_norm, uuv0, uf_color, 0.0))
-                verts.append((uq2, wall_norm, uuv2, uf_color, 0.0))
-                verts.append((uq3, wall_norm, uuv3, uf_color, 0.0))
+                verts.append((uq0, wall_norm, uuv0, uf_color, 0.0, atlas_mat))
+                verts.append((uq1, wall_norm, uuv1, uf_color, 0.0, atlas_mat))
+                verts.append((uq2, wall_norm, uuv2, uf_color, 0.0, atlas_mat))
+                verts.append((uq0, wall_norm, uuv0, uf_color, 0.0, atlas_mat))
+                verts.append((uq2, wall_norm, uuv2, uf_color, 0.0, atlas_mat))
+                verts.append((uq3, wall_norm, uuv3, uf_color, 0.0, atlas_mat))
 
         # Ventanas adicionales nocturnas emisivas y protecciones de ventana inferiores
         if is_res and edge_len > 4.5 and (int(p0[0]*0.7) + i) % 6 == 0:
@@ -988,12 +999,12 @@ def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.7
             gwq3 = (mid_x - tan_x*hw + wall_norm[0]*off, win_y + hh, mid_z - tan_z*hw + wall_norm[2]*off)
             guv0, guv1, guv2, guv3 = get_atlas_uvs(SLOT_WINDOW_GRILLE)
             grille_col = (1.0, 1.0, 1.0, 1.0)
-            verts.append((gwq0, wall_norm, guv0, grille_col, 0.0))
-            verts.append((gwq1, wall_norm, guv1, grille_col, 0.0))
-            verts.append((gwq2, wall_norm, guv2, grille_col, 0.0))
-            verts.append((gwq0, wall_norm, guv0, grille_col, 0.0))
-            verts.append((gwq2, wall_norm, guv2, grille_col, 0.0))
-            verts.append((gwq3, wall_norm, guv3, grille_col, 0.0))
+            verts.append((gwq0, wall_norm, guv0, grille_col, 0.0, atlas_mat))
+            verts.append((gwq1, wall_norm, guv1, grille_col, 0.0, atlas_mat))
+            verts.append((gwq2, wall_norm, guv2, grille_col, 0.0, atlas_mat))
+            verts.append((gwq0, wall_norm, guv0, grille_col, 0.0, atlas_mat))
+            verts.append((gwq2, wall_norm, guv2, grille_col, 0.0, atlas_mat))
+            verts.append((gwq3, wall_norm, guv3, grille_col, 0.0, atlas_mat))
 
         if edge_len > 6.0 and (int(p0[0]*0.7) + i) % 9 == 0:
             win_y = gy0 + height * 0.55
@@ -1005,12 +1016,12 @@ def make_building_3d(polygon,height,get_elevation_func,roof_color=(0.85,0.82,0.7
             wq2 = (mid_x + win_w*0.5 + wall_norm[0]*off, win_y + win_h*0.5, mid_z + wall_norm[2]*off)
             wq3 = (mid_x - win_w*0.5 + wall_norm[0]*off, win_y + win_h*0.5, mid_z + wall_norm[2]*off)
             win_col = (1.0, 0.92, 0.6, 1.0)
-            verts.append((wq0, wall_norm, (0, 0), win_col, 0.9))
-            verts.append((wq1, wall_norm, (0, 0), win_col, 0.9))
-            verts.append((wq2, wall_norm, (0, 0), win_col, 0.9))
-            verts.append((wq0, wall_norm, (0, 0), win_col, 0.9))
-            verts.append((wq2, wall_norm, (0, 0), win_col, 0.9))
-            verts.append((wq3, wall_norm, (0, 0), win_col, 0.9))
+            verts.append((wq0, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
+            verts.append((wq1, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
+            verts.append((wq2, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
+            verts.append((wq0, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
+            verts.append((wq2, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
+            verts.append((wq3, wall_norm, (0, 0), win_col, 0.9, atlas_mat))
 
     return verts
 
@@ -1022,8 +1033,10 @@ def make_stop_sign_3d(x, ground_y, z, dir_angle=0.0):
     verts = []
     post_h = 2.20
     post_r = 0.038
-    post_col = (0.72, 0.74, 0.78, 0.95)
-    verts.extend(make_cylinder(x, ground_y, z, post_r, post_h, segments=6, color=post_col))
+    street_mat = int(MatId.STREET)
+    atlas_mat = int(MatId.ATLAS)
+    post_col = (0.72, 0.74, 0.78, 1.0)
+    verts.extend(make_cylinder(x, ground_y, z, post_r, post_h, segments=6, color=post_col, mat_id=street_mat))
     
     sign_w = 0.65
     sign_h = 0.65
@@ -1044,20 +1057,20 @@ def make_stop_sign_3d(x, ground_y, z, dir_angle=0.0):
     p3 = (x - side_x * hw, sign_cy + hh, z - side_z * hw)
     
     sign_col = (1.0, 1.0, 1.0, 1.0)
-    verts.append((p0, norm_fwd, (u0, v1), sign_col, 0.0))
-    verts.append((p1, norm_fwd, (u1, v1), sign_col, 0.0))
-    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0))
-    verts.append((p0, norm_fwd, (u0, v1), sign_col, 0.0))
-    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0))
-    verts.append((p3, norm_fwd, (u0, v0), sign_col, 0.0))
+    verts.append((p0, norm_fwd, (u0, v1), sign_col, 0.0, atlas_mat))
+    verts.append((p1, norm_fwd, (u1, v1), sign_col, 0.0, atlas_mat))
+    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0, atlas_mat))
+    verts.append((p0, norm_fwd, (u0, v1), sign_col, 0.0, atlas_mat))
+    verts.append((p2, norm_fwd, (u1, v0), sign_col, 0.0, atlas_mat))
+    verts.append((p3, norm_fwd, (u0, v0), sign_col, 0.0, atlas_mat))
     
-    back_col = (0.65, 0.67, 0.70, 0.95)
-    verts.append((p1, norm_back, (0, 0), back_col, 0.0))
-    verts.append((p0, norm_back, (0, 0), back_col, 0.0))
-    verts.append((p3, norm_back, (0, 0), back_col, 0.0))
-    verts.append((p1, norm_back, (0, 0), back_col, 0.0))
-    verts.append((p3, norm_back, (0, 0), back_col, 0.0))
-    verts.append((p2, norm_back, (0, 0), back_col, 0.0))
+    back_col = (0.65, 0.67, 0.70, 1.0)
+    verts.append((p1, norm_back, (0, 0), back_col, 0.0, street_mat))
+    verts.append((p0, norm_back, (0, 0), back_col, 0.0, street_mat))
+    verts.append((p3, norm_back, (0, 0), back_col, 0.0, street_mat))
+    verts.append((p1, norm_back, (0, 0), back_col, 0.0, street_mat))
+    verts.append((p3, norm_back, (0, 0), back_col, 0.0, street_mat))
+    verts.append((p2, norm_back, (0, 0), back_col, 0.0, street_mat))
     
     return verts
 
@@ -1066,25 +1079,26 @@ def make_fire_hydrant_3d(x, ground_y, z):
     Hidrante urbano cilíndrico en fundición de hierro rojo y tapas de latón amarillo.
     """
     verts = []
-    base_col = (0.35, 0.36, 0.38, 0.95)
-    verts.extend(make_cylinder(x, ground_y, z, radius=0.18, height=0.08, segments=8, color=base_col))
+    street_mat = int(MatId.STREET)
+    base_col = (0.35, 0.36, 0.38, 1.0)
+    verts.extend(make_cylinder(x, ground_y, z, radius=0.18, height=0.08, segments=8, color=base_col, mat_id=street_mat))
     
-    red_col = (0.85, 0.12, 0.12, 0.95)
+    red_col = (0.85, 0.12, 0.12, 1.0)
     barrel_h = 0.58
-    verts.extend(make_cylinder(x, ground_y + 0.08, z, radius=0.12, height=barrel_h, segments=8, color=red_col))
+    verts.extend(make_cylinder(x, ground_y + 0.08, z, radius=0.12, height=barrel_h, segments=8, color=red_col, mat_id=street_mat))
     
-    ring_col = (0.75, 0.10, 0.10, 0.95)
-    verts.extend(make_cylinder(x, ground_y + 0.38, z, radius=0.135, height=0.04, segments=8, color=ring_col))
+    ring_col = (0.75, 0.10, 0.10, 1.0)
+    verts.extend(make_cylinder(x, ground_y + 0.38, z, radius=0.135, height=0.04, segments=8, color=ring_col, mat_id=street_mat))
     
-    brass_col = (0.92, 0.75, 0.16, 0.95)
+    brass_col = (0.92, 0.75, 0.16, 1.0)
     nozzle_y = ground_y + 0.44
-    verts.extend(make_cylinder(x + 0.11, nozzle_y, z, radius=0.045, height=0.08, segments=6, color=brass_col))
-    verts.extend(make_cylinder(x - 0.19, nozzle_y, z, radius=0.045, height=0.08, segments=6, color=brass_col))
-    verts.extend(make_cylinder(x, nozzle_y, z + 0.11, radius=0.055, height=0.07, segments=6, color=brass_col))
+    verts.extend(make_cylinder(x + 0.11, nozzle_y, z, radius=0.045, height=0.08, segments=6, color=brass_col, mat_id=street_mat))
+    verts.extend(make_cylinder(x - 0.19, nozzle_y, z, radius=0.045, height=0.08, segments=6, color=brass_col, mat_id=street_mat))
+    verts.extend(make_cylinder(x, nozzle_y, z + 0.11, radius=0.055, height=0.07, segments=6, color=brass_col, mat_id=street_mat))
     
     dome_y = ground_y + 0.08 + barrel_h
-    verts.extend(make_cylinder(x, dome_y, z, radius=0.10, height=0.06, segments=8, color=red_col))
-    verts.extend(make_cylinder(x, dome_y + 0.06, z, radius=0.035, height=0.04, segments=5, color=brass_col))
+    verts.extend(make_cylinder(x, dome_y, z, radius=0.10, height=0.06, segments=8, color=red_col, mat_id=street_mat))
+    verts.extend(make_cylinder(x, dome_y + 0.06, z, radius=0.035, height=0.04, segments=5, color=brass_col, mat_id=street_mat))
     
     return verts
 
@@ -1101,8 +1115,10 @@ def make_chainlink_fence_3d(p0, p1, y0, y1, height=1.80):
     nx = -dz / length; nz = dx / length
     norm_fwd = (nx, 0.0, nz)
     norm_back = (-nx, 0.0, -nz)
+    street_mat = int(MatId.STREET)
+    atlas_mat = int(MatId.ATLAS)
     
-    pipe_col = (0.70, 0.72, 0.76, 0.95)
+    pipe_col = (0.70, 0.72, 0.76, 1.0)
     panel_w = 2.0
     num_panels = max(1, int(math.ceil(length / panel_w)))
     
@@ -1117,7 +1133,7 @@ def make_chainlink_fence_3d(p0, p1, y0, y1, height=1.80):
         post_x = p0[0] + t_post * dx
         post_z = p0[1] + t_post * dz
         post_y = y0 + t_post * (y1 - y0)
-        verts.extend(make_cylinder(post_x, post_y, post_z, radius=0.038, height=height, segments=6, color=pipe_col))
+        verts.extend(make_cylinder(post_x, post_y, post_z, radius=0.038, height=height, segments=6, color=pipe_col, mat_id=street_mat))
     
     # 2. Paneles de malla romboidal con alpha cutout
     mesh_col = (1.0, 1.0, 1.0, 1.0)
@@ -1142,20 +1158,20 @@ def make_chainlink_fence_3d(p0, p1, y0, y1, height=1.80):
         uv3 = (u_base, v_base)
         
         # Cara frontal
-        verts.append((q0, norm_fwd, uv0, mesh_col, 0.0))
-        verts.append((q1, norm_fwd, uv1, mesh_col, 0.0))
-        verts.append((q2, norm_fwd, uv2, mesh_col, 0.0))
-        verts.append((q0, norm_fwd, uv0, mesh_col, 0.0))
-        verts.append((q2, norm_fwd, uv2, mesh_col, 0.0))
-        verts.append((q3, norm_fwd, uv3, mesh_col, 0.0))
+        verts.append((q0, norm_fwd, uv0, mesh_col, 0.0, atlas_mat))
+        verts.append((q1, norm_fwd, uv1, mesh_col, 0.0, atlas_mat))
+        verts.append((q2, norm_fwd, uv2, mesh_col, 0.0, atlas_mat))
+        verts.append((q0, norm_fwd, uv0, mesh_col, 0.0, atlas_mat))
+        verts.append((q2, norm_fwd, uv2, mesh_col, 0.0, atlas_mat))
+        verts.append((q3, norm_fwd, uv3, mesh_col, 0.0, atlas_mat))
         
         # Cara posterior
-        verts.append((q1, norm_back, uv1, mesh_col, 0.0))
-        verts.append((q0, norm_back, uv0, mesh_col, 0.0))
-        verts.append((q3, norm_back, uv3, mesh_col, 0.0))
-        verts.append((q1, norm_back, uv1, mesh_col, 0.0))
-        verts.append((q3, norm_back, uv3, mesh_col, 0.0))
-        verts.append((q2, norm_back, uv2, mesh_col, 0.0))
+        verts.append((q1, norm_back, uv1, mesh_col, 0.0, atlas_mat))
+        verts.append((q0, norm_back, uv0, mesh_col, 0.0, atlas_mat))
+        verts.append((q3, norm_back, uv3, mesh_col, 0.0, atlas_mat))
+        verts.append((q1, norm_back, uv1, mesh_col, 0.0, atlas_mat))
+        verts.append((q3, norm_back, uv3, mesh_col, 0.0, atlas_mat))
+        verts.append((q2, norm_back, uv2, mesh_col, 0.0, atlas_mat))
     
     return verts
 
@@ -1172,6 +1188,7 @@ def make_railing_3d(p0, p1, y0, y1, height=1.05):
     nx = -dz / length; nz = dx / length
     norm_fwd = (nx, 0.0, nz)
     norm_back = (-nx, 0.0, -nz)
+    atlas_mat = int(MatId.ATLAS)
     
     panel_w = 1.5
     num_panels = max(1, int(math.ceil(length / panel_w)))
@@ -1202,19 +1219,19 @@ def make_railing_3d(p0, p1, y0, y1, height=1.05):
         uv2 = (u_base + u_frac * u_span, v_base)
         uv3 = (u_base, v_base)
         
-        verts.append((q0, norm_fwd, uv0, railing_col, 0.0))
-        verts.append((q1, norm_fwd, uv1, railing_col, 0.0))
-        verts.append((q2, norm_fwd, uv2, railing_col, 0.0))
-        verts.append((q0, norm_fwd, uv0, railing_col, 0.0))
-        verts.append((q2, norm_fwd, uv2, railing_col, 0.0))
-        verts.append((q3, norm_fwd, uv3, railing_col, 0.0))
+        verts.append((q0, norm_fwd, uv0, railing_col, 0.0, atlas_mat))
+        verts.append((q1, norm_fwd, uv1, railing_col, 0.0, atlas_mat))
+        verts.append((q2, norm_fwd, uv2, railing_col, 0.0, atlas_mat))
+        verts.append((q0, norm_fwd, uv0, railing_col, 0.0, atlas_mat))
+        verts.append((q2, norm_fwd, uv2, railing_col, 0.0, atlas_mat))
+        verts.append((q3, norm_fwd, uv3, railing_col, 0.0, atlas_mat))
         
-        verts.append((q1, norm_back, uv1, railing_col, 0.0))
-        verts.append((q0, norm_back, uv0, railing_col, 0.0))
-        verts.append((q3, norm_back, uv3, railing_col, 0.0))
-        verts.append((q1, norm_back, uv1, railing_col, 0.0))
-        verts.append((q3, norm_back, uv3, railing_col, 0.0))
-        verts.append((q2, norm_back, uv2, railing_col, 0.0))
+        verts.append((q1, norm_back, uv1, railing_col, 0.0, atlas_mat))
+        verts.append((q0, norm_back, uv0, railing_col, 0.0, atlas_mat))
+        verts.append((q3, norm_back, uv3, railing_col, 0.0, atlas_mat))
+        verts.append((q1, norm_back, uv1, railing_col, 0.0, atlas_mat))
+        verts.append((q3, norm_back, uv3, railing_col, 0.0, atlas_mat))
+        verts.append((q2, norm_back, uv2, railing_col, 0.0, atlas_mat))
         
     return verts
 

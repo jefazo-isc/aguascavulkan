@@ -11,39 +11,44 @@ Generador 100% procedimental en código (cero PNGs / cero atlas) para:
 """
 import math
 
-MAT_ROL_SOLID = 1.14   # Concreto/stucco/molduras/tipografía Rolcar (shaders/fragment.frag)
-MAT_ROL_SHUTTER = 1.18 # Cortina metálica de acero procedural en GLSL (fuera de photoTex 1.25-1.35)
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
 
-COL_WHITE       = (0.94, 0.94, 0.92, MAT_ROL_SOLID)
-COL_GREEN       = (0.04, 0.45, 0.18, MAT_ROL_SOLID)
-COL_GREEN_BR    = (0.04, 0.56, 0.22, MAT_ROL_SOLID)
-COL_YELLOW      = (0.94, 0.75, 0.05, MAT_ROL_SOLID)
-COL_RED         = (0.86, 0.05, 0.05, MAT_ROL_SOLID)
-COL_BLACK       = (0.07, 0.07, 0.07, MAT_ROL_SOLID)
-COL_PLINTH      = (0.22, 0.16, 0.13, MAT_ROL_SOLID)
-COL_STEEL       = (0.62, 0.65, 0.68, MAT_ROL_SOLID)
-COL_BASE_CONC   = (0.48, 0.48, 0.50, MAT_ROL_SOLID)
-COL_SHUTTER_MAT = (0.48, 0.51, 0.53, MAT_ROL_SHUTTER)
+MAT_ROL_SOLID = int(MatId.STUCCO)         # Concreto/stucco/molduras/tipografía Rolcar
+MAT_ROL_SHUTTER = int(MatId.METAL_CURTAIN) # Cortina metálica de acero procedural en GLSL
+
+COL_WHITE       = (0.94, 0.94, 0.92, 1.0)
+COL_GREEN       = (0.04, 0.45, 0.18, 1.0)
+COL_GREEN_BR    = (0.04, 0.56, 0.22, 1.0)
+COL_YELLOW      = (0.94, 0.75, 0.05, 1.0)
+COL_RED         = (0.86, 0.05, 0.05, 1.0)
+COL_BLACK       = (0.07, 0.07, 0.07, 1.0)
+COL_PLINTH      = (0.22, 0.16, 0.13, 1.0)
+COL_STEEL       = (0.62, 0.65, 0.68, 1.0)
+COL_BASE_CONC   = (0.48, 0.48, 0.50, 1.0)
+COL_SHUTTER_MAT = (0.48, 0.51, 0.53, 1.0)
 
 
 def _emit_quad_on_plane(verts, ox, oy, oz, rx, rz, nx, nz,
-                        u0, v0, u1, v1, depth, col, emission=0.0):
+                        u0, v0, u1, v1, depth, col, emission=0.0, mat_id=MAT_ROL_SOLID):
     """Emite un quad recto sobre un plano vertical definido por origen, right y normal."""
     p0 = (ox + rx * u0 + nx * depth, oy + v0, oz + rz * u0 + nz * depth)
     p1 = (ox + rx * u1 + nx * depth, oy + v0, oz + rz * u1 + nz * depth)
     p2 = (ox + rx * u1 + nx * depth, oy + v1, oz + rz * u1 + nz * depth)
     p3 = (ox + rx * u0 + nx * depth, oy + v1, oz + rz * u0 + nz * depth)
     nrm = (nx, 0.0, nz)
-    verts.append((p0, nrm, (0.0, 1.0), col, emission))
-    verts.append((p1, nrm, (1.0, 1.0), col, emission))
-    verts.append((p2, nrm, (1.0, 0.0), col, emission))
-    verts.append((p0, nrm, (0.0, 1.0), col, emission))
-    verts.append((p2, nrm, (1.0, 0.0), col, emission))
-    verts.append((p3, nrm, (0.0, 0.0), col, emission))
+    verts.append((p0, nrm, (0.0, 1.0), col, emission, mat_id))
+    verts.append((p1, nrm, (1.0, 1.0), col, emission, mat_id))
+    verts.append((p2, nrm, (1.0, 0.0), col, emission, mat_id))
+    verts.append((p0, nrm, (0.0, 1.0), col, emission, mat_id))
+    verts.append((p2, nrm, (1.0, 0.0), col, emission, mat_id))
+    verts.append((p3, nrm, (0.0, 0.0), col, emission, mat_id))
 
 
 def _emit_seg_on_plane(verts, ox, oy, oz, rx, rz, nx, nz,
-                       ax, ay, bx, by, half_t, depth, col, emission=0.0):
+                       ax, ay, bx, by, half_t, depth, col, emission=0.0, mat_id=MAT_ROL_SOLID):
     """Emite un trazo vectorial inclinado u ortogonal de grosor 2*half_t sobre el plano."""
     dx, dy = bx - ax, by - ay
     seg_l = math.hypot(dx, dy)
@@ -58,12 +63,12 @@ def _emit_seg_on_plane(verts, ox, oy, oz, rx, rz, nx, nz,
     ]
     nrm = (nx, 0.0, nz)
     q = [(ox + rx * u + nx * depth, oy + v, oz + rz * u + nz * depth) for u, v in pts]
-    verts.append((q[0], nrm, (0.0, 0.0), col, emission))
-    verts.append((q[1], nrm, (1.0, 0.0), col, emission))
-    verts.append((q[2], nrm, (1.0, 1.0), col, emission))
-    verts.append((q[0], nrm, (0.0, 0.0), col, emission))
-    verts.append((q[2], nrm, (1.0, 1.0), col, emission))
-    verts.append((q[3], nrm, (0.0, 1.0), col, emission))
+    verts.append((q[0], nrm, (0.0, 0.0), col, emission, mat_id))
+    verts.append((q[1], nrm, (1.0, 0.0), col, emission, mat_id))
+    verts.append((q[2], nrm, (1.0, 1.0), col, emission, mat_id))
+    verts.append((q[0], nrm, (0.0, 0.0), col, emission, mat_id))
+    verts.append((q[2], nrm, (1.0, 1.0), col, emission, mat_id))
+    verts.append((q[3], nrm, (0.0, 1.0), col, emission, mat_id))
 
 
 # Glifos vectoriales en caja normalizada x in [0, 1], y in [0, 1]
@@ -151,9 +156,9 @@ def emit_rolcar_oval_crest(verts, ox, oy, oz, rx, rz, nx, nz,
         u1, v1 = cx + hw * math.cos(a1), cy + hh * math.sin(a1)
         q0 = (ox + rx * u0 + nx * depth, oy + v0, oz + rz * u0 + nz * depth)
         q1 = (ox + rx * u1 + nx * depth, oy + v1, oz + rz * u1 + nz * depth)
-        verts.append((p_center, nrm, (0.5, 0.5), COL_WHITE, emission))
-        verts.append((q0, nrm, (0.5, 0.5), COL_WHITE, emission))
-        verts.append((q1, nrm, (0.5, 0.5), COL_WHITE, emission))
+        verts.append((p_center, nrm, (0.5, 0.5), COL_WHITE, emission, MAT_ROL_SOLID))
+        verts.append((q0, nrm, (0.5, 0.5), COL_WHITE, emission, MAT_ROL_SOLID))
+        verts.append((q1, nrm, (0.5, 0.5), COL_WHITE, emission, MAT_ROL_SOLID))
 
     # Doble anillo verde concéntrico
     for ring_scale, thick in ((0.96, height * 0.055), (0.80, height * 0.045)):
@@ -342,10 +347,10 @@ def build_rolcar_storefront_geometry(verts, polygon, ground_heights, height,
                 verts, ox, oy, oz, rx, rz, nx, nz,
                 gu0, 0.0, gu1, sill_h, 0.02, COL_PLINTH
             )
-            # Cortina de acero metálica procedural en GLSL (matID=1.18)
+            # Cortina de acero metálica procedural en GLSL (MAT_METAL_CURTAIN)
             _emit_quad_on_plane(
                 verts, ox, oy, oz, rx, rz, nx, nz,
-                gu0, sill_h, gu1, vit_h, 0.0, COL_SHUTTER_MAT
+                gu0, sill_h, gu1, vit_h, 0.0, COL_SHUTTER_MAT, mat_id=MAT_ROL_SHUTTER
             )
 
         # 4. Marquesina vectorial 3D fija (ROLCAR ServiparteS REFACCIONARIAS + óvalo)
@@ -362,7 +367,7 @@ def build_rolcar_storefront_geometry(verts, polygon, ground_heights, height,
                 bx = p0[0] + t_b * dx + nx * 0.90
                 bz = p0[1] + t_b * dz + nz * 0.90
                 by = gy0 + t_b * (gy1 - gy0)
-                verts.extend(make_cylinder_fn(bx, by, bz, radius=0.075, height=0.80, segments=6, color=COL_YELLOW))
+                verts.extend(make_cylinder_fn(bx, by, bz, radius=0.075, height=0.80, segments=6, color=COL_YELLOW, mat_id=MAT_ROL_SOLID))
 
 
 def build_rolcar_elevated_sign(cx, ground_y, cz, dir_angle, pole_h,
@@ -373,9 +378,9 @@ def build_rolcar_elevated_sign(cx, ground_y, cz, dir_angle, pole_h,
       - Tablero blanco doble cara (5.6m x 2.8m) con óvalo ROLCAR + ServiparteS + REFACCIONARIAS.
     """
     verts = []
-    verts.extend(make_box_fn(cx, ground_y + 0.30, cz, 0.95, 0.60, 0.95, color=COL_BASE_CONC))
-    verts.extend(make_cylinder_fn(cx, ground_y + 0.60, cz, radius=0.18, height=pole_h - 0.60, segments=8, color=COL_STEEL))
-    verts.extend(make_cylinder_fn(cx, ground_y + pole_h - 1.4, cz, radius=0.22, height=0.35, segments=8, color=COL_GREEN))
+    verts.extend(make_box_fn(cx, ground_y + 0.30, cz, 0.95, 0.60, 0.95, color=COL_BASE_CONC, mat_id=MAT_ROL_SOLID))
+    verts.extend(make_cylinder_fn(cx, ground_y + 0.60, cz, radius=0.18, height=pole_h - 0.60, segments=8, color=COL_STEEL, mat_id=MAT_ROL_SOLID))
+    verts.extend(make_cylinder_fn(cx, ground_y + pole_h - 1.4, cz, radius=0.22, height=0.35, segments=8, color=COL_GREEN, mat_id=MAT_ROL_SOLID))
 
     sign_w = 5.6
     sign_h = 2.8
@@ -440,12 +445,12 @@ def build_rolcar_elevated_sign(cx, ground_y, cz, dir_angle, pole_h,
     ]
     bot_q = [(p[0], sign_cy - hh, p[2]) for p in top_q]
     for n_fb, q in ((n_up, top_q), (n_dn, [bot_q[3], bot_q[2], bot_q[1], bot_q[0]])):
-        verts.append((q[0], n_fb, (0, 0), COL_GREEN, 0.0))
-        verts.append((q[1], n_fb, (0, 0), COL_GREEN, 0.0))
-        verts.append((q[2], n_fb, (0, 0), COL_GREEN, 0.0))
-        verts.append((q[0], n_fb, (0, 0), COL_GREEN, 0.0))
-        verts.append((q[2], n_fb, (0, 0), COL_GREEN, 0.0))
-        verts.append((q[3], n_fb, (0, 0), COL_GREEN, 0.0))
+        verts.append((q[0], n_fb, (0, 0), COL_GREEN, 0.0, MAT_ROL_SOLID))
+        verts.append((q[1], n_fb, (0, 0), COL_GREEN, 0.0, MAT_ROL_SOLID))
+        verts.append((q[2], n_fb, (0, 0), COL_GREEN, 0.0, MAT_ROL_SOLID))
+        verts.append((q[0], n_fb, (0, 0), COL_GREEN, 0.0, MAT_ROL_SOLID))
+        verts.append((q[2], n_fb, (0, 0), COL_GREEN, 0.0, MAT_ROL_SOLID))
+        verts.append((q[3], n_fb, (0, 0), COL_GREEN, 0.0, MAT_ROL_SOLID))
 
     # Costados laterales del gabinete
     _emit_quad_on_plane(verts, cx + right_x * hw, sign_cy, cz + right_z * hw,
@@ -453,5 +458,5 @@ def build_rolcar_elevated_sign(cx, ground_y, cz, dir_angle, pole_h,
     _emit_quad_on_plane(verts, cx - right_x * hw, sign_cy, cz - right_z * hw,
                         ca, sa, -right_x, -right_z, -hd, -hh, hd, hh, 0.0, COL_GREEN)
 
-    verts.extend(make_box_fn(cx, sign_cy + hh + 0.22, cz, 1.2, 0.30, 0.50, color=COL_YELLOW, emission=1.1))
+    verts.extend(make_box_fn(cx, sign_cy + hh + 0.22, cz, 1.2, 0.30, 0.50, color=COL_YELLOW, emission=1.1, mat_id=MAT_ROL_SOLID))
     return verts

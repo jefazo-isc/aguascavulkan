@@ -35,6 +35,11 @@ import os
 import shutil
 import sys
 
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
+
 # ── Constantes del motor StreetVulkan (deben coincidir con vulkan.c) ──────────
 ORIGIN_LAT   = 21.8807
 ORIGIN_LON   = -102.2965
@@ -182,7 +187,8 @@ newmtl photo_mat
 Ka 1.0 1.0 1.0
 Kd 1.0 1.0 1.0
 Ks 0.0 0.0 0.0
-d 1.3
+d 1.0
+# mat_id {int(MatId.PHOTO)}
 illum 1
 map_Kd {texture_filename}
 """

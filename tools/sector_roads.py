@@ -22,6 +22,10 @@ from procedural_props import (
     make_corner_street_signs_on_facade
 )
 from bridge_generator import make_civil_bridge_3d, make_pedestrian_bridge_3d
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -396,8 +400,9 @@ def generate_road_and_sidewalk_mesh(
         List of vertex tuples: ((x, y, z), norm, uv, col, em)
     """
     norm_up = (0.0, 1.0, 0.0)
-    asphalt_col = (0.22, 0.22, 0.24, 0.95)
-    curb_col = (0.45, 0.45, 0.46, 0.95)
+    asphalt_col = (0.22, 0.22, 0.24, 1.0)
+    curb_col = (0.45, 0.45, 0.46, 1.0)
+    street_mat = int(MatId.STREET)
     all_vertices = []
 
     for h_idx, (pts_m, road_w, tags, has_sw) in enumerate(processed_highways):
@@ -527,19 +532,19 @@ def generate_road_and_sidewalk_mesh(
             q2 = (sp1_x + half_w * nx1, y1, sp1_z + half_w * nz1)
             q3 = (sp1_x - half_w * nx1, y1, sp1_z - half_w * nz1)
 
-            all_vertices.append((q0, norm_up, (0, 0), asphalt_col, 0.0))
-            all_vertices.append((q1, norm_up, (0, 0), asphalt_col, 0.0))
-            all_vertices.append((q2, norm_up, (0, 0), asphalt_col, 0.0))
-            all_vertices.append((q0, norm_up, (0, 0), asphalt_col, 0.0))
-            all_vertices.append((q2, norm_up, (0, 0), asphalt_col, 0.0))
-            all_vertices.append((q3, norm_up, (0, 0), asphalt_col, 0.0))
+            all_vertices.append((q0, norm_up, (0, 0), asphalt_col, 0.0, street_mat))
+            all_vertices.append((q1, norm_up, (0, 0), asphalt_col, 0.0, street_mat))
+            all_vertices.append((q2, norm_up, (0, 0), asphalt_col, 0.0, street_mat))
+            all_vertices.append((q0, norm_up, (0, 0), asphalt_col, 0.0, street_mat))
+            all_vertices.append((q2, norm_up, (0, 0), asphalt_col, 0.0, street_mat))
+            all_vertices.append((q3, norm_up, (0, 0), asphalt_col, 0.0, street_mat))
 
             # Señalización horizontal en vías primarias/arteriales
             if is_arterial_marking:
                 stripe_y0 = y0 + 0.025
                 stripe_y1 = y1 + 0.025
-                col_yellow = (0.92, 0.82, 0.12, 0.95)
-                col_white  = (0.95, 0.95, 0.95, 0.95)
+                col_yellow = (0.92, 0.82, 0.12, 1.0)
+                col_white  = (0.95, 0.95, 0.95, 1.0)
                 mid_d = accum_dist + 0.5 * step_len
 
                 if is_oneway:
@@ -554,12 +559,12 @@ def generate_road_and_sidewalk_mesh(
                             d1 = (sp0_x + (lane_off + hw_dash) * nx0, stripe_y0, sp0_z + (lane_off + hw_dash) * nz0)
                             d2 = (sp1_x + (lane_off + hw_dash) * nx1, stripe_y1, sp1_z + (lane_off + hw_dash) * nz1)
                             d3 = (sp1_x + (lane_off - hw_dash) * nx1, stripe_y1, sp1_z + (lane_off - hw_dash) * nz1)
-                            all_vertices.append((d0, norm_up, (0.0, 0.0), col_white, 0.0))
-                            all_vertices.append((d1, norm_up, (1.0, 0.0), col_white, 0.0))
-                            all_vertices.append((d2, norm_up, (1.0, 1.0), col_white, 0.0))
-                            all_vertices.append((d0, norm_up, (0.0, 0.0), col_white, 0.0))
-                            all_vertices.append((d2, norm_up, (1.0, 1.0), col_white, 0.0))
-                            all_vertices.append((d3, norm_up, (0.0, 1.0), col_white, 0.0))
+                            all_vertices.append((d0, norm_up, (0.0, 0.0), col_white, 0.0, street_mat))
+                            all_vertices.append((d1, norm_up, (1.0, 0.0), col_white, 0.0, street_mat))
+                            all_vertices.append((d2, norm_up, (1.0, 1.0), col_white, 0.0, street_mat))
+                            all_vertices.append((d0, norm_up, (0.0, 0.0), col_white, 0.0, street_mat))
+                            all_vertices.append((d2, norm_up, (1.0, 1.0), col_white, 0.0, street_mat))
+                            all_vertices.append((d3, norm_up, (0.0, 1.0), col_white, 0.0, street_mat))
                 else:
                     # Doble sentido: Línea continua amarilla central
                     hw_yellow = 0.08
@@ -567,12 +572,12 @@ def generate_road_and_sidewalk_mesh(
                     y1_line = (sp0_x + hw_yellow * nx0, stripe_y0, sp0_z + hw_yellow * nz0)
                     y2_line = (sp1_x + hw_yellow * nx1, stripe_y1, sp1_z + hw_yellow * nz1)
                     y3_line = (sp1_x - hw_yellow * nx1, stripe_y1, sp1_z - hw_yellow * nz1)
-                    all_vertices.append((y0_line, norm_up, (0.0, 0.0), col_yellow, 0.0))
-                    all_vertices.append((y1_line, norm_up, (1.0, 0.0), col_yellow, 0.0))
-                    all_vertices.append((y2_line, norm_up, (1.0, 1.0), col_yellow, 0.0))
-                    all_vertices.append((y0_line, norm_up, (0.0, 0.0), col_yellow, 0.0))
-                    all_vertices.append((y2_line, norm_up, (1.0, 1.0), col_yellow, 0.0))
-                    all_vertices.append((y3_line, norm_up, (0.0, 1.0), col_yellow, 0.0))
+                    all_vertices.append((y0_line, norm_up, (0.0, 0.0), col_yellow, 0.0, street_mat))
+                    all_vertices.append((y1_line, norm_up, (1.0, 0.0), col_yellow, 0.0, street_mat))
+                    all_vertices.append((y2_line, norm_up, (1.0, 1.0), col_yellow, 0.0, street_mat))
+                    all_vertices.append((y0_line, norm_up, (0.0, 0.0), col_yellow, 0.0, street_mat))
+                    all_vertices.append((y2_line, norm_up, (1.0, 1.0), col_yellow, 0.0, street_mat))
+                    all_vertices.append((y3_line, norm_up, (0.0, 1.0), col_yellow, 0.0, street_mat))
 
             accum_dist += step_len
 
@@ -583,20 +588,20 @@ def generate_road_and_sidewalk_mesh(
             norm_r_side = (avg_nx, 0.0, avg_nz)
             norm_l_side = (-avg_nx, 0.0, -avg_nz)
 
-            all_vertices.append((q1, norm_r_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((b_r0, norm_r_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((b_r1, norm_r_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((q1, norm_r_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((b_r1, norm_r_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((q2, norm_r_side, (0, 0), curb_col, 0.0))
+            all_vertices.append((q1, norm_r_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((b_r0, norm_r_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((b_r1, norm_r_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((q1, norm_r_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((b_r1, norm_r_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((q2, norm_r_side, (0, 0), curb_col, 0.0, street_mat))
 
             b_l0 = (q0[0], base_y0, q0[2]); b_l1 = (q3[0], base_y1, q3[2])
-            all_vertices.append((q3, norm_l_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((b_l1, norm_l_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((b_l0, norm_l_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((q3, norm_l_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((b_l0, norm_l_side, (0, 0), curb_col, 0.0))
-            all_vertices.append((q0, norm_l_side, (0, 0), curb_col, 0.0))
+            all_vertices.append((q3, norm_l_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((b_l1, norm_l_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((b_l0, norm_l_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((q3, norm_l_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((b_l0, norm_l_side, (0, 0), curb_col, 0.0, street_mat))
+            all_vertices.append((q0, norm_l_side, (0, 0), curb_col, 0.0, street_mat))
 
             gen_r = seg['gen_r']
             gen_l = seg['gen_l']

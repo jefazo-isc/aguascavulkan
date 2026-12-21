@@ -19,6 +19,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "metrics"))
 
 import classify_buildings
 import gltf_writer
+import material_ids
+import photo_plane_importer
 import procedural_props
 import topography_math
 import street_wiring
@@ -204,12 +206,13 @@ class TestStreetWiring(unittest.TestCase):
         self.assertEqual(len(verts) % 3, 0)
         self.assertGreater(len(verts_tx), len(verts))
         ys = []
-        for pos, norm, uv, col, em in verts_tx:
+        for pos, norm, uv, col, em, mat_id in verts_tx:
             self.assertEqual(len(pos), 3)
             self.assertEqual(len(norm), 3)
             self.assertEqual(len(uv), 2)
             self.assertEqual(len(col), 4)
-            self.assertAlmostEqual(col[3], street_wiring.MAT_SOLID, places=4)
+            self.assertAlmostEqual(col[3], 1.0, places=4)
+            self.assertEqual(mat_id, int(material_ids.MatId.STUCCO))
             self.assertTrue(all(math.isfinite(v) for v in (*pos, *norm, *uv, *col, em)))
             ys.append(pos[1])
         self.assertAlmostEqual(max(ys), 5.0 + street_wiring.POLE_HEIGHT, places=2)
@@ -222,7 +225,9 @@ class TestStreetWiring(unittest.TestCase):
         self.assertGreater(len(verts), 0)
         self.assertEqual(len(verts) % 3, 0)
         mid_ys = []
-        for pos, norm, uv, col, em in verts:
+        for pos, norm, uv, col, em, mat_id in verts:
+            self.assertAlmostEqual(col[3], 1.0, places=4)
+            self.assertEqual(mat_id, int(material_ids.MatId.STUCCO))
             self.assertTrue(all(math.isfinite(v) for v in (*pos, *norm, *uv, *col, em)))
             if abs(pos[0] - 15.0) < 0.1:
                 mid_ys.append(pos[1])
@@ -264,17 +269,22 @@ class TestStreetWiring(unittest.TestCase):
 
 class TestToolFixes(unittest.TestCase):
     def test_export_glb_mesh_roundtrip(self):
+        mid = int(material_ids.MatId.STREET)
+        # 2 triángulos compartiendo diagonal -> 6 vértices de entrada, 4 únicos tras dedup
         verts = [
-            ((0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0), (1.0, 0.0, 0.0, 1.0), 0.0),
-            ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0), (0.0, 1.0, 0.0, 1.0), 0.0),
-            ((0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 1.0), (0.0, 0.0, 1.0, 1.0), 0.5),
+            ((0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0), (1.0, 0.0, 0.0, 1.0), 0.0, mid),
+            ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0), (0.0, 1.0, 0.0, 1.0), 0.0, mid),
+            ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0), (0.0, 1.0), (0.0, 0.0, 1.0, 1.0), 0.5, mid),
+            ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0), (0.0, 1.0), (0.0, 0.0, 1.0, 1.0), 0.5, mid),
+            ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0), (0.0, 1.0, 0.0, 1.0), 0.0, mid),
+            ((1.0, 0.0, 1.0), (0.0, 1.0, 0.0), (1.0, 1.0), (1.0, 1.0, 1.0, 1.0), 0.0, mid),
         ]
         with tempfile.TemporaryDirectory() as tmpdir:
             out_glb = os.path.join(tmpdir, "nested", "tri.glb")
             with contextlib.redirect_stdout(io.StringIO()):
-                exported = gltf_writer.export_glb_mesh(out_glb, verts)
+                exported = gltf_writer.export_glb_mesh(out_glb, verts, chunk_coords=(3, -2))
                 empty_res = gltf_writer.export_glb_mesh(os.path.join(tmpdir, "empty.glb"), [])
-            self.assertEqual(exported, 3)
+            self.assertEqual(exported, 4)
             self.assertEqual(empty_res, 0)
             with open(out_glb, "rb") as f:
                 raw = f.read()
@@ -285,12 +295,107 @@ class TestToolFixes(unittest.TestCase):
             json_len, json_type = struct.unpack("<II", raw[12:20])
             self.assertEqual(json_type, 0x4E4F534A)
             meta = json.loads(raw[20 : 20 + json_len].decode("utf-8"))
-            attrs = meta["meshes"][0]["primitives"][0]["attributes"]
-            for key in ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0", "_EMISSION"):
+            self.assertIn("KHR_mesh_quantization", meta["extensionsUsed"])
+            self.assertIn("KHR_mesh_quantization", meta["extensionsRequired"])
+            prim = meta["meshes"][0]["primitives"][0]
+            self.assertEqual(prim["extras"], {"cx": 3, "cz": -2})
+            attrs = prim["attributes"]
+            for key in ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0", "_EMISSION", "_MAT_ID"):
                 self.assertIn(key, attrs)
+            accs = meta["accessors"]
+            self.assertEqual(accs[attrs["POSITION"]]["componentType"], 5126)
+            self.assertIn("min", accs[attrs["POSITION"]])
+            self.assertIn("max", accs[attrs["POSITION"]])
+            self.assertEqual(accs[attrs["NORMAL"]]["componentType"], 5120)
+            self.assertTrue(accs[attrs["NORMAL"]]["normalized"])
+            self.assertEqual(accs[attrs["TEXCOORD_0"]]["componentType"], 5123)
+            self.assertTrue(accs[attrs["TEXCOORD_0"]]["normalized"])
+            self.assertEqual(accs[attrs["COLOR_0"]]["componentType"], 5121)
+            self.assertTrue(accs[attrs["COLOR_0"]]["normalized"])
+            self.assertEqual(accs[attrs["_EMISSION"]]["componentType"], 5126)
+            self.assertEqual(accs[attrs["_MAT_ID"]]["componentType"], 5121)
+            self.assertFalse(accs[attrs["_MAT_ID"]].get("normalized", False))
+            self.assertEqual(accs[prim["indices"]]["componentType"], 5123)
+            self.assertEqual(accs[prim["indices"]]["count"], 6)
+            for bv in meta["bufferViews"]:
+                self.assertEqual(bv["byteOffset"] % 4, 0)
             bin_off = 20 + json_len
             _, bin_type = struct.unpack("<II", raw[bin_off : bin_off + 8])
             self.assertEqual(bin_type, 0x004E4942)
+            # Rechazar tuplas legacy de 5 elementos sin mapeo oculto
+            legacy_5 = [((0, 0, 0), (0, 1, 0), (0, 0), (1, 1, 1, 0.95), 0.0)] * 3
+            with self.assertRaises(ValueError):
+                gltf_writer.export_glb_mesh(os.path.join(tmpdir, "legacy.glb"), legacy_5)
+
+    def test_export_glb_uint32_fallback(self):
+        import numpy as np
+        n_tris = 21846  # 65,538 vértices únicos (> 65,535)
+        n_verts = n_tris * 3
+        arr = np.zeros(n_verts, dtype=gltf_writer.VERTEX_DISK_DTYPE)
+        arr["pos"][:, 0] = np.arange(n_verts, dtype=np.float32) * 0.01
+        arr["norm"][:, 1] = 127
+        arr["col"][:, 3] = 255
+        arr["mat_id"] = int(material_ids.MatId.TERRAIN)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_glb = os.path.join(tmpdir, "large.glb")
+            with contextlib.redirect_stdout(io.StringIO()):
+                exported = gltf_writer.export_glb_mesh(out_glb, arr)
+            self.assertEqual(exported, n_verts)
+            with open(out_glb, "rb") as f:
+                raw = f.read()
+            json_len, _ = struct.unpack("<II", raw[12:20])
+            meta = json.loads(raw[20 : 20 + json_len].decode("utf-8"))
+            idx_acc = meta["accessors"][meta["meshes"][0]["primitives"][0]["indices"]]
+            self.assertEqual(idx_acc["componentType"], 5125)
+            self.assertEqual(idx_acc["count"], n_verts)
+
+    def test_export_glb_and_chunks_multi_primitive(self):
+        mb = gltf_writer.FastMeshBuilder()
+        t = int(material_ids.MatId.TERRAIN)
+        # Chunk (0, 0) con triángulo duplicado + Chunk (1, -1)
+        mb.add_vertices([
+            ((1.0, 0.0, 1.0), (0, 1, 0), (0, 0), (1, 1, 1, 1), 0.0, t),
+            ((2.0, 0.0, 1.0), (0, 1, 0), (1, 0), (1, 1, 1, 1), 0.0, t),
+            ((1.0, 0.0, 2.0), (0, 1, 0), (0, 1), (1, 1, 1, 1), 0.0, t),
+            ((1.0, 0.0, 1.0), (0, 1, 0), (0, 0), (1, 1, 1, 1), 0.0, t),
+            ((2.0, 0.0, 1.0), (0, 1, 0), (1, 0), (1, 1, 1, 1), 0.0, t),
+            ((1.0, 0.0, 2.0), (0, 1, 0), (0, 1), (1, 1, 1, 1), 0.0, t),
+            ((130.0, 0.0, -5.0), (0, 1, 0), (0, 0), (1, 1, 1, 1), 0.0, t),
+            ((131.0, 0.0, -5.0), (0, 1, 0), (1, 0), (1, 1, 1, 1), 0.0, t),
+            ((130.0, 0.0, -4.0), (0, 1, 0), (0, 1), (1, 1, 1, 1), 0.0, t),
+        ])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            glb = os.path.join(tmpdir, "sec.glb")
+            chk = os.path.join(tmpdir, "chunks.json")
+            with contextlib.redirect_stdout(io.StringIO()):
+                uniq = gltf_writer.export_glb_and_chunks(glb, chk, mb)
+            self.assertEqual(uniq, 6)
+            with open(glb, "rb") as f:
+                raw = f.read()
+            json_len, _ = struct.unpack("<II", raw[12:20])
+            meta = json.loads(raw[20 : 20 + json_len].decode("utf-8"))
+            prims = meta["meshes"][0]["primitives"]
+            self.assertEqual(len(prims), 2)
+            coords = {tuple((p["extras"]["cx"], p["extras"]["cz"])) for p in prims}
+            self.assertEqual(coords, {(0, 0), (1, -1)})
+
+    def test_material_ids_mirror_c_header(self):
+        import re
+        hdr_path = os.path.join(ROOT, "include", "material_ids.h")
+        with open(hdr_path, "r", encoding="utf-8") as f:
+            hdr = f.read()
+        matches = dict(re.findall(r"\b(MAT_[A-Z_]+)\s*=\s*(\d+)", hdr))
+        self.assertEqual(int(matches["MAT_ID_COUNT"]), len(material_ids.MatId))
+        for member in material_ids.MatId:
+            key = f"MAT_{member.name}"
+            self.assertIn(key, matches)
+            self.assertEqual(int(matches[key]), int(member))
+
+    def test_photo_plane_mtl_explicit_mat_id(self):
+        mtl = photo_plane_importer.make_mtl("sample.jpg")
+        self.assertIn("d 1.0", mtl)
+        self.assertIn(f"# mat_id {int(material_ids.MatId.PHOTO)}", mtl)
+        self.assertNotIn("d 1.3", mtl)
 
     def test_classify_all_buildings_processes_every_polygon(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -334,6 +439,9 @@ class TestToolFixes(unittest.TestCase):
         angle = 0.7
         verts, meta = procedural_props.make_traffic_signal_3d(1, 10, 0, 5.0, 1.0, -3.0, dir_angle=angle)
         nx, ny, nz = math.cos(angle), 0.0, math.sin(angle)
+        for pos, norm, uv, col, em, mat_id in verts:
+            self.assertAlmostEqual(col[3], 1.0, places=5)
+            self.assertEqual(mat_id, int(material_ids.MatId.STREET))
         for lens_name in ("red", "amber", "green"):
             start = meta["lenses"][lens_name]["start"]
             self.assertEqual(meta["lenses"][lens_name]["count"], 6)

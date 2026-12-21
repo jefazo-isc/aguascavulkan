@@ -1,7 +1,8 @@
 /* chunk_system.h - Sistema de chunks para StreetVulkan
  *
- * Carga metadatos de chunks desde JSON generado por generate_sector.py.
- * Cada chunk tiene un rango de vértices [start, start+count) en el VBO y un AABB.
+ * Representa chunks espaciales de 128m con metadatos de draw indexado
+ * (leídos directamente desde primitivas glTF 2.0 en macro-sectores o
+ * desde chunks.json para el fallback monolítico).
  */
 #ifndef CHUNK_SYSTEM_H
 #define CHUNK_SYSTEM_H
@@ -14,10 +15,13 @@
 #define MAX_CHUNKS 16384
 
 typedef struct {
-    int cx, cz;              /* Coordenadas de chunk (grid index) */
-    uint32_t start;          /* Primer vértice en el VBO */
-    uint32_t count;          /* Número de vértices */
-    AABB aabb;               /* Bounding box del chunk */
+    int cx, cz;               /* Coordenadas de chunk (grid index) */
+    uint32_t start;           /* firstIndex dentro del bloque de índices del chunk (o primer vértice legacy) */
+    uint32_t count;           /* Número de índices (o vértices en modo no-indexado) */
+    int32_t vertexOffset;     /* vertexOffset en el VBO del sector para vkCmdDrawIndexed */
+    uint32_t indexByteOffset; /* Offset en bytes dentro de indexBuffer (alineado a 2B/4B) */
+    uint8_t indexIs32Bit;     /* 0 = VK_INDEX_TYPE_UINT16, 1 = VK_INDEX_TYPE_UINT32 */
+    AABB aabb;                /* Bounding box del chunk */
 } Chunk;
 
 typedef struct {
@@ -30,10 +34,7 @@ typedef struct {
     uint32_t totalVerts;
 } ChunkSystem;
 
-/* Parsear un JSON simple de chunks.
- * Formato esperado: {"chunk_size":128,"chunks":[{"cx":0,"cz":0,"start":0,"count":1234,
- *   "min_x":...,"min_y":...,"min_z":...,"max_x":...,"max_y":...,"max_z":...}, ...]}
- * Usamos un parser manual mínimo para evitar dependencias. */
+/* Parsear un JSON simple de chunks (fallback monolítico). */
 static inline float chunk_parse_float_field(const char *obj, const char *obj_end, const char *name) {
     char pattern[64];
     snprintf(pattern, sizeof(pattern), "\"%s\"", name);
@@ -75,8 +76,8 @@ static inline void chunk_parse_entry(Chunk *c, const char *obj, const char *obj_
     memset(c, 0, sizeof(Chunk));
     c->cx = chunk_parse_int_field(obj, obj_end, "cx");
     c->cz = chunk_parse_int_field(obj, obj_end, "cz");
-    c->start = chunk_parse_int_field(obj, obj_end, "start");
-    c->count = chunk_parse_int_field(obj, obj_end, "count");
+    c->start = (uint32_t)chunk_parse_int_field(obj, obj_end, "start");
+    c->count = (uint32_t)chunk_parse_int_field(obj, obj_end, "count");
     c->aabb.min_x = chunk_parse_float_field(obj, obj_end, "min_x");
     c->aabb.min_y = chunk_parse_float_field(obj, obj_end, "min_y");
     c->aabb.min_z = chunk_parse_float_field(obj, obj_end, "min_z");

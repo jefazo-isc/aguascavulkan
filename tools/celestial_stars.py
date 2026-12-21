@@ -12,6 +12,11 @@ tools/celestial_stars.py - Generador del Domo Celeste Nocturno de Aguascalientes
 import math
 import random
 
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
+
 # Latitud de Aguascalientes en radianes
 AGUASCALIENTES_LAT_RAD = math.radians(21.8807)
 
@@ -105,15 +110,16 @@ def make_star_billboard(pos_3d, size=2.5, color=(1.0, 1.0, 1.0), emission=1.0):
     p2 = (x + tang[0]*hs + bitang[0]*hs, y + tang[1]*hs + bitang[1]*hs, z + tang[2]*hs + bitang[2]*hs)
     p3 = (x - tang[0]*hs + bitang[0]*hs, y - tang[1]*hs + bitang[1]*hs, z - tang[2]*hs + bitang[2]*hs)
 
-    # matID = 0.95 para color emisivo puro en el shader
-    col_rgba = (color[0], color[1], color[2], 0.95)
+    # MAT_SOLID explícito con alpha=1.0 para color emisivo espectral puro en el shader
+    col_rgba = (color[0], color[1], color[2], 1.0)
+    mat_id = int(MatId.SOLID)
     return [
-        (p0, norm, (0,0), col_rgba, emission),
-        (p1, norm, (0,0), col_rgba, emission),
-        (p2, norm, (0,0), col_rgba, emission),
-        (p0, norm, (0,0), col_rgba, emission),
-        (p2, norm, (0,0), col_rgba, emission),
-        (p3, norm, (0,0), col_rgba, emission)
+        (p0, norm, (0, 0), col_rgba, emission, mat_id),
+        (p1, norm, (0, 0), col_rgba, emission, mat_id),
+        (p2, norm, (0, 0), col_rgba, emission, mat_id),
+        (p0, norm, (0, 0), col_rgba, emission, mat_id),
+        (p2, norm, (0, 0), col_rgba, emission, mat_id),
+        (p3, norm, (0, 0), col_rgba, emission, mat_id),
     ]
 
 def generate_aguascalientes_night_sky(dome_radius=2200.0, center_x=0.0, center_z=0.0, center_y=100.0):

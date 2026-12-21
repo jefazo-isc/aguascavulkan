@@ -14,6 +14,7 @@ from PIL import Image
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from gltf_writer import export_glb_mesh
+from material_ids import MatId
 
 CAR_SPECS = {
     "sedan": {
@@ -121,10 +122,10 @@ def create_procedural_car(car_type, spec):
                 col = [1.0, 0.0, 0.0, 1.0]
                 em = 0.9
             else:
-                col = list(body_color)
+                col = list(body_color[:3]) + [1.0]
                 em = 0.0
-                
-            verts_out.append((pos, norm, uv, col, em))
+
+            verts_out.append((pos, norm, uv, col, em, int(MatId.CAR)))
             
     bbox = (max_b - min_b).tolist()
     return verts_out, bbox, wheel_positions, wheel_r
@@ -230,9 +231,10 @@ def convert_kenney_car(car_type, spec, kenney_dir):
                 col = [1.0, 0.0, 0.0, 1.0]
                 em = 0.9
             else:
+                col = [col[0], col[1], col[2], 1.0]
                 em = 0.0
-                
-            verts_out.append((pos, norm, uv, col, em))
+
+            verts_out.append((pos, norm, uv, col, em, int(MatId.CAR)))
             
     bbox = [round(float(width), 3), round(float(height), 3), round(float(length), 3)]
     return verts_out, bbox, final_wheel_positions, round(float(scaled_wheel_radius), 3)

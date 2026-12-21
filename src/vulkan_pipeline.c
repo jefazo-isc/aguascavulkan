@@ -79,29 +79,29 @@ int create_pipeline_and_descriptors(VulkanEngine *eng){
     bindingDescs[1].stride = 96;                         // sizeof(CarInstanceData)
     bindingDescs[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
 
-    VkVertexInputAttributeDescription attrDescs[11];
-    vertex_get_attribute_descriptions(attrDescs);
+    VkVertexInputAttributeDescription attrDescs[12];
+    vertex_get_attribute_descriptions(attrDescs); // Locations 0..5
 
-    // Attribs 5..8: inInstanceModel (mat4)
+    // Attribs 6..9: inInstanceModel (mat4)
     for (uint32_t i = 0; i < 4; i++) {
-        attrDescs[5 + i].binding = 1;
-        attrDescs[5 + i].location = 5 + i;
-        attrDescs[5 + i].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-        attrDescs[5 + i].offset = i * 16;
+        attrDescs[6 + i].binding = 1;
+        attrDescs[6 + i].location = 6 + i;
+        attrDescs[6 + i].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        attrDescs[6 + i].offset = i * 16;
     }
-    // Attrib 9: inInstanceTint (vec4)
-    attrDescs[9].binding = 1;
-    attrDescs[9].location = 9;
-    attrDescs[9].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attrDescs[9].offset = 64;
-
-    // Attrib 10: inInstanceBrake (float)
+    // Attrib 10: inInstanceTint (vec4)
     attrDescs[10].binding = 1;
     attrDescs[10].location = 10;
-    attrDescs[10].format = VK_FORMAT_R32_SFLOAT;
-    attrDescs[10].offset = 80;
+    attrDescs[10].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attrDescs[10].offset = 64;
 
-    VkPipelineVertexInputStateCreateInfo vi={0}; vi.sType=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO; vi.vertexBindingDescriptionCount=2; vi.pVertexBindingDescriptions=bindingDescs; vi.vertexAttributeDescriptionCount=11; vi.pVertexAttributeDescriptions=attrDescs;
+    // Attrib 11: inInstanceBrake (float)
+    attrDescs[11].binding = 1;
+    attrDescs[11].location = 11;
+    attrDescs[11].format = VK_FORMAT_R32_SFLOAT;
+    attrDescs[11].offset = 80;
+
+    VkPipelineVertexInputStateCreateInfo vi={0}; vi.sType=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO; vi.vertexBindingDescriptionCount=2; vi.pVertexBindingDescriptions=bindingDescs; vi.vertexAttributeDescriptionCount=12; vi.pVertexAttributeDescriptions=attrDescs;
     VkPipelineInputAssemblyStateCreateInfo ia={0}; ia.sType=VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkViewport vp={0,0,(float)eng->swapchainExtent.width,(float)eng->swapchainExtent.height,0.0f,1.0f};
     VkRect2D sc={ {0,0}, eng->swapchainExtent };

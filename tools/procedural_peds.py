@@ -82,7 +82,7 @@ def convert_verts_to_trimesh(verts_tuples):
     positions = []
     normals = []
     colors = []
-    for pos, norm, uv, col, em in verts_tuples:
+    for pos, norm, uv, col, em, _mat_id in verts_tuples:
         positions.append(pos)
         normals.append(norm)
         colors.append(col)

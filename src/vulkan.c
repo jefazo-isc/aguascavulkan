@@ -165,10 +165,8 @@ static void emit_cyan_beacon(Vertex outVerts[12], float cx, float baseY, float c
     const float beaconHalfW = 0.4f;
     float topY = baseY + beaconHeight;
 
-    Vertex bv = {0};
-    bv.r = 0.0f; bv.g = 0.9f; bv.b = 1.0f; bv.a = 1.0f;
-    bv.emission = 1.5f;
-    bv.nx = 0.0f; bv.ny = 0.0f; bv.nz = 1.0f;
+    Vertex bv = vertex_make(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+                            0.0f, 0.0f, 0.0f, 0.9f, 1.0f, 1.0f, 1.5f, MAT_SOLID);
 
     size_t bi = 0;
     // Quad 1 (plano XY)
@@ -180,7 +178,7 @@ static void emit_cyan_beacon(Vertex outVerts[12], float cx, float baseY, float c
     bv.x = cx - beaconHalfW; bv.y = topY;  bv.z = cz; outVerts[bi++] = bv;
 
     // Quad 2 (plano ZY)
-    bv.nx = 1.0f; bv.nz = 0.0f;
+    vertex_set_normal(&bv, 1.0f, 0.0f, 0.0f);
     bv.x = cx; bv.y = baseY; bv.z = cz - beaconHalfW; outVerts[bi++] = bv;
     bv.x = cx; bv.y = baseY; bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
     bv.x = cx; bv.y = topY;  bv.z = cz + beaconHalfW; outVerts[bi++] = bv;
@@ -692,16 +690,24 @@ static void draw_single_sector(const MacroSector *sec, VkCommandBuffer cmd, VkBu
     vkCmdBindVertexBuffers(cmd, 0, 2, secVertexBuffers, secOffsets);
 
     int useIndexed = (sec->indexBuffer != VK_NULL_HANDLE);
-    if (useIndexed) {
-        vkCmdBindIndexBuffer(cmd, sec->indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-    }
+    int boundValid = 0;
+    VkDeviceSize boundByteOffset = 0;
+    VkIndexType boundIndexType = VK_INDEX_TYPE_UINT16;
 
     if (sec->chunkCount > 0) {
         for (int i = 0; i < sec->chunkCount; i++) {
             const Chunk *c = &sec->chunks[i];
             if (!cullingEnabled || frustum_test_aabb(frustum, &c->aabb)) {
                 if (useIndexed) {
-                    vkCmdDrawIndexed(cmd, c->count, 1, c->start, 0, 0);
+                    VkIndexType idxType = c->indexIs32Bit ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
+                    VkDeviceSize byteOff = (VkDeviceSize)c->indexByteOffset;
+                    if (!boundValid || boundByteOffset != byteOff || boundIndexType != idxType) {
+                        vkCmdBindIndexBuffer(cmd, sec->indexBuffer, byteOff, idxType);
+                        boundByteOffset = byteOff;
+                        boundIndexType = idxType;
+                        boundValid = 1;
+                    }
+                    vkCmdDrawIndexed(cmd, c->count, 1, c->start, c->vertexOffset, 0);
                 } else {
                     vkCmdDraw(cmd, c->count, 1, c->start, 0);
                 }
@@ -709,12 +715,8 @@ static void draw_single_sector(const MacroSector *sec, VkCommandBuffer cmd, VkBu
                 (*visibleVerts) += c->count;
             }
         }
-    } else {
-        if (useIndexed) {
-            vkCmdDrawIndexed(cmd, sec->vertexCount, 1, 0, 0, 0);
-        } else {
-            vkCmdDraw(cmd, sec->vertexCount, 1, 0, 0);
-        }
+    } else if (!useIndexed && sec->vertexCount > 0) {
+        vkCmdDraw(cmd, sec->vertexCount, 1, 0, 0);
         (*visibleChunks)++;
         (*visibleVerts) += sec->vertexCount;
     }

@@ -2,11 +2,14 @@
  *
  * Divide la zona metropolitana de Aguascalientes en cuadrantes espaciales de 1 km x 1 km,
  * cargando en VRAM únicamente los sectores dentro del radio de visión (<= 2.0 km).
+ * El archivo .glb (glTF 2.0 + KHR_mesh_quantization) es la única fuente de verdad
+ * para chunks, AABBs, vértices únicos (32B GPU / 28B SOA disco) e índices por chunk.
  */
 #ifndef SECTOR_SYSTEM_H
 #define SECTOR_SYSTEM_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include <pthread.h>
 #include <vulkan/vulkan.h>
 #include "vertex_format.h"
@@ -28,16 +31,28 @@
 #define SECTOR_STATE_LOADED_GPU   3
 
 typedef struct {
+    Vertex *vertices;
+    uint32_t vertexCount;
+    uint8_t *indices;        /* Bloque uint16 seguido de bloque uint32 alineado a 4B */
+    size_t indexBytes;
+    uint32_t indexCount;
+    Chunk chunks[MAX_CHUNKS_PER_SECTOR];
+    int chunkCount;
+    AABB aabb;
+} SectorStagedData;
+
+typedef struct {
     int mx, mz;
     char filepath[128];
-    uint32_t vertexCount;
+    uint32_t vertexCount;    /* Vértices únicos cargados en el VBO del sector */
+    uint32_t indexCount;     /* Total de índices entre todos los chunks del sector */
+    size_t indexBufferBytes;
     float sizeMb;
     AABB aabb;
 
     int isLoaded;
     int loadState;
-    Vertex *stagedVertices;
-    uint32_t stagedVertexCount;
+    SectorStagedData *staged;
     uint32_t asyncGen;
 
     VkBuffer vertexBuffer;
@@ -50,6 +65,9 @@ typedef struct {
     VkBuffer indexBuffer;
     VkDeviceMemory indexMemory;
     void *mappedIndices;
+    VulkanSuballocation indexSub;
+    VkDeviceSize indexAllocSize;
+    int indexInVramPool;
 
     Chunk chunks[MAX_CHUNKS_PER_SECTOR];
     int chunkCount;
@@ -63,6 +81,9 @@ typedef struct {
     int vertexInVramPool;
     VkBuffer indexBuffer;
     VkDeviceMemory dedicatedIndexMemory;
+    VulkanSuballocation indexSub;
+    VkDeviceSize indexAllocSize;
+    int indexInVramPool;
     int framesRemaining;
 } DeferredSectorFree;
 
@@ -92,7 +113,19 @@ typedef struct {
 struct VulkanEngine;
 
 /**
- * Inicializa el sistema de macro-sectores desde models/sectors.json.
+ * Parsea un macro-sector .glb (glTF 2.0 + KHR_mesh_quantization) usando cgltf.h.
+ * Rechaza archivos legacy v1 sin KHR_mesh_quantization o sin _MAT_ID.
+ * Liberar con sector_system_free_staged().
+ */
+SectorStagedData* sector_system_read_glb(const char *filepath);
+
+/**
+ * Libera un bloque SectorStagedData devuelto por sector_system_read_glb().
+ */
+void sector_system_free_staged(SectorStagedData *staged);
+
+/**
+ * Inicializa el sistema de macro-sectores desde models/sectors.json ligero.
  * Retorna 1 si tuvo éxito, 0 si no existe el manifiesto (activando fallback monolítico).
  */
 int sector_system_init(SectorSystem *ss, const char *manifestPath);

@@ -990,6 +990,7 @@ def generate_sector():
                     "min_x": round(aabb_min_x, 2), "min_y": round(aabb_min_y, 2), "min_z": round(aabb_min_z, 2),
                     "max_x": round(aabb_max_x, 2), "max_y": round(aabb_max_y, 2), "max_z": round(aabb_max_z, 2),
                 }
+                # Actualizar entrada ligera del sector (sin chunks[] duplicados; el .glb es fuente única)
                 file_size_mb = round(os.path.getsize(glb_out) / (1024 * 1024), 2)
                 found = False
                 for s in manifest.get("sectors", []):
@@ -998,7 +999,7 @@ def generate_sector():
                         s["vert_count"] = exported_verts
                         s["size_mb"] = file_size_mb
                         s["aabb"] = sec_aabb
-                        s["chunks"] = sec_chunks
+                        s.pop("chunks", None)
                         found = True
                         break
                 if not found:
@@ -1008,12 +1009,12 @@ def generate_sector():
                         "vert_count": exported_verts,
                         "size_mb": file_size_mb,
                         "aabb": sec_aabb,
-                        "chunks": sec_chunks
                     })
+                manifest["sector_count"] = len(manifest.get("sectors", []))
                 manifest["total_verts"] = sum(s.get("vert_count", 0) for s in manifest.get("sectors", []))
                 with open(manifest_path, "w") as mf:
-                    json.dump(manifest, mf)
-                print(f"[SectorSystem] ✅ Manifiesto models/sectors.json actualizado para sector ({sec_x}, {sec_z}): {exported_verts:,} vértices, {len(sec_chunks)} chunks.")
+                    json.dump(manifest, mf, indent=2)
+                print(f"[SectorSystem] Manifiesto ligero models/sectors.json actualizado para sector ({sec_x}, {sec_z}): {exported_verts:,} vértices únicos, sector_count={manifest['sector_count']}.")
             except Exception as e:
                 print(f"[SectorSystem] Advertencia actualizando manifiesto: {e}")
 

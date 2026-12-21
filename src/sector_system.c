@@ -1,13 +1,19 @@
 /* sector_system.c - Implementación del Gestor de Macro-Sectores Modulares (<99MB)
  * StreetVulkan Engine
+ *
+ * Lee macro-sectores glTF 2.0 (.glb) con KHR_mesh_quantization mediante cgltf.h
+ * (única fuente de verdad para chunks, AABBs, vértices de 28B SOA en disco -> 32B GPU
+ * e índices relativos uint16/uint32 por primitiva). No soporta formato legacy v1.
  */
 #include "sector_system.h"
 #include "vulkan_types.h"
 #include "vulkan_swapchain.h"
+#include "cgltf.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <limits.h>
 
 /* Helper para parsing JSON mínimo y robusto sin dependencias */
 static char* read_entire_file(const char *path, long *outSize) {
@@ -29,111 +35,45 @@ static char* read_entire_file(const char *path, long *outSize) {
     return buf;
 }
 
-static void parse_sector_chunks(MacroSector *sec, char *secObj, char *secEnd) {
-    char *chArray = strstr(secObj, "\"chunks\"");
-    if (!chArray || chArray >= secEnd) return;
-
-    char *cCur = strchr(chArray, '[');
-    int cCount = 0;
-    while (cCur && cCur < secEnd && cCount < MAX_CHUNKS_PER_SECTOR) {
-        char *cxPtr = strstr(cCur, "\"cx\"");
-        if (!cxPtr || cxPtr >= secEnd) break;
-        char *cObjEnd = strchr(cxPtr, '}');
-        if (!cObjEnd || cObjEnd >= secEnd) break;
-
-        char savedChunk = *cObjEnd;
-        *cObjEnd = '\0';
-
-        Chunk *chk = &sec->chunks[cCount];
-        memset(chk, 0, sizeof(Chunk));
-
-        #define P_CHK_I(f, n) do { char *_x = strstr(cxPtr, "\"" n "\""); if (_x) { _x = strchr(_x, ':'); if (_x) chk->f = atoi(_x+1); } } while(0)
-        #define P_CHK_F(f, n) do { char *_x = strstr(cxPtr, "\"" n "\""); if (_x) { _x = strchr(_x, ':'); if (_x) chk->f = (float)atof(_x+1); } } while(0)
-
-        P_CHK_I(cx, "cx");
-        P_CHK_I(cz, "cz");
-        P_CHK_I(start, "start");
-        P_CHK_I(count, "count");
-        P_CHK_F(aabb.min_x, "min_x");
-        P_CHK_F(aabb.min_y, "min_y");
-        P_CHK_F(aabb.min_z, "min_z");
-        P_CHK_F(aabb.max_x, "max_x");
-        P_CHK_F(aabb.max_y, "max_y");
-        P_CHK_F(aabb.max_z, "max_z");
-
-        #undef P_CHK_I
-        #undef P_CHK_F
-
-        *cObjEnd = savedChunk;
-        if (chk->count > 0) cCount++;
-        cCur = cObjEnd + 1;
-    }
-    sec->chunkCount = cCount;
-}
-
-static void parse_sector_filepath(MacroSector *sec, char *secObj, char *secEnd) {
-    char *fPtr = strstr(secObj, "\"file\"");
+static void parse_sector_filepath(MacroSector *sec, const char *secObj, const char *secEnd) {
+    const char *fPtr = strstr(secObj, "\"file\"");
     if (!fPtr || fPtr >= secEnd) return;
     fPtr = strchr(fPtr, ':');
-    if (!fPtr) return;
-    char *startQ = strchr(fPtr, '\"');
-    if (!startQ) return;
-    char *endQ = strchr(startQ + 1, '\"');
-    if (!endQ) return;
+    if (!fPtr || fPtr >= secEnd) return;
+    const char *startQ = strchr(fPtr, '\"');
+    if (!startQ || startQ >= secEnd) return;
+    const char *endQ = strchr(startQ + 1, '\"');
+    if (!endQ || endQ >= secEnd) return;
 
     size_t flen = (size_t)(endQ - (startQ + 1));
     if (flen < sizeof(sec->filepath) - 1) {
-        strncpy(sec->filepath, startQ + 1, flen);
+        memcpy(sec->filepath, startQ + 1, flen);
         sec->filepath[flen] = '\0';
     }
 }
 
-static void parse_sector_entry(MacroSector *sec, char *secObj, char *secEnd) {
-    char saved = *secEnd;
-    *secEnd = '\0';
-
+static void parse_sector_entry(MacroSector *sec, const char *secObj, const char *secEnd) {
     memset(sec, 0, sizeof(MacroSector));
 
-    #define PARSE_INT(src, field, name) do { \
-        char *_p = strstr(src, "\"" name "\""); \
-        if (_p && _p < secEnd) { _p = strchr(_p, ':'); if (_p) sec->field = atoi(_p + 1); } \
-    } while(0)
-    #define PARSE_FLOAT(src, field, name) do { \
-        char *_p = strstr(src, "\"" name "\""); \
-        if (_p && _p < secEnd) { _p = strchr(_p, ':'); if (_p) sec->field = (float)atof(_p + 1); } \
-    } while(0)
-
-    PARSE_INT(secObj, mx, "mx");
-    PARSE_INT(secObj, mz, "mz");
-    PARSE_INT(secObj, vertexCount, "vert_count");
-    PARSE_FLOAT(secObj, sizeMb, "size_mb");
+    sec->mx = chunk_parse_int_field(secObj, secEnd, "mx");
+    sec->mz = chunk_parse_int_field(secObj, secEnd, "mz");
+    sec->vertexCount = (uint32_t)chunk_parse_int_field(secObj, secEnd, "vert_count");
+    sec->sizeMb = chunk_parse_float_field(secObj, secEnd, "size_mb");
 
     parse_sector_filepath(sec, secObj, secEnd);
 
-    /* Sector AABB */
-    char *aabbPtr = strstr(secObj, "\"aabb\"");
+    /* Sector AABB (chunks[] se lee directamente desde las primitivas del .glb) */
+    const char *aabbPtr = strstr(secObj, "\"aabb\"");
     if (aabbPtr && aabbPtr < secEnd) {
-        char *pAABB;
-        #define P_AABB(f, name) do { \
-            pAABB = strstr(aabbPtr, "\"" name "\""); \
-            if (pAABB && pAABB < secEnd) { pAABB = strchr(pAABB, ':'); if (pAABB) sec->aabb.f = (float)atof(pAABB + 1); } \
-        } while(0)
-        P_AABB(min_x, "min_x");
-        P_AABB(min_y, "min_y");
-        P_AABB(min_z, "min_z");
-        P_AABB(max_x, "max_x");
-        P_AABB(max_y, "max_y");
-        P_AABB(max_z, "max_z");
-        #undef P_AABB
+        const char *aabbEnd = strchr(aabbPtr, '}');
+        if (!aabbEnd || aabbEnd > secEnd) aabbEnd = secEnd;
+        sec->aabb.min_x = chunk_parse_float_field(aabbPtr, aabbEnd, "min_x");
+        sec->aabb.min_y = chunk_parse_float_field(aabbPtr, aabbEnd, "min_y");
+        sec->aabb.min_z = chunk_parse_float_field(aabbPtr, aabbEnd, "min_z");
+        sec->aabb.max_x = chunk_parse_float_field(aabbPtr, aabbEnd, "max_x");
+        sec->aabb.max_y = chunk_parse_float_field(aabbPtr, aabbEnd, "max_y");
+        sec->aabb.max_z = chunk_parse_float_field(aabbPtr, aabbEnd, "max_z");
     }
-
-    /* Chunks dentro de este macro-sector */
-    parse_sector_chunks(sec, secObj, secEnd);
-
-    #undef PARSE_INT
-    #undef PARSE_FLOAT
-
-    *secEnd = saved;
 }
 
 static int ensure_sync_init(SectorSystem *ss) {
@@ -148,16 +88,13 @@ static int ensure_sync_init(SectorSystem *ss) {
     return 1;
 }
 
-/* Extrae un campo flotante del manifiesto JSON o devuelve el valor por defecto. */
 static float parse_manifest_float(const char *json, const char *key, float fallback) {
     const char *p = strstr(json, key);
     if (!p) return fallback;
     p = strchr(p, ':');
-    float val = p ? (float)atof(p + 1) : fallback;
-    return val;
+    return p ? (float)atof(p + 1) : fallback;
 }
 
-/* Comprueba si el archivo binario de sector existe en disco sin cargarlo. */
 static int sector_file_exists(const char *filepath) {
     if (!filepath || filepath[0] == '\0') return 0;
     FILE *probe = fopen(filepath, "rb");
@@ -182,20 +119,20 @@ int sector_system_init(SectorSystem *ss, const char *manifestPath) {
     ss->chunkSize = parse_manifest_float(json, "\"chunk_size\"", 128.0f);
     if (ss->chunkSize < 10.0f) ss->chunkSize = 128.0f;
 
-    char *p = strstr(json, "\"sectors\"");
+    const char *p = strstr(json, "\"sectors\"");
     p = p ? strchr(p, '[') : NULL;
     if (!p) { free(json); return 0; }
 
-    char *cursor = p + 1;
+    const char *cursor = p + 1;
     int sCount = 0;
     int missing = 0;
 
     while (sCount < MAX_MACRO_SECTORS) {
-        char *secObj = strstr(cursor, "\"mx\"");
+        const char *secObj = strstr(cursor, "\"mx\"");
         if (!secObj) break;
 
-        char *nextSec = strstr(secObj + 4, "\"mx\"");
-        char *secEnd = nextSec ? nextSec : strchr(secObj, ']');
+        const char *nextSec = strstr(secObj + 4, "\"mx\"");
+        const char *secEnd = nextSec ? nextSec : strchr(secObj, ']');
         if (!secEnd) secEnd = secObj + strlen(secObj);
 
         MacroSector *sec = &ss->sectors[sCount];
@@ -217,7 +154,7 @@ int sector_system_init(SectorSystem *ss, const char *manifestPath) {
         return 0;
     }
 
-    printf("[SectorSystem] ✅ Manifiesto cargado: %d macro-sectores (%.0fm, chunks %.0fm)\n",
+    printf("[SectorSystem] Manifiesto ligero cargado: %d macro-sectores (%.0fm, chunks %.0fm)\n",
            ss->sectorCount, ss->macroSize, ss->chunkSize);
     if (missing > 0) {
         printf("[SectorSystem] %d sectores del manifiesto no están en disco y se omiten\n", missing);
@@ -225,108 +162,458 @@ int sector_system_init(SectorSystem *ss, const char *manifestPath) {
     return 1;
 }
 
-static uint8_t* read_sector_glb_attributes(const char *filepath, uint32_t expectedVcount, uint32_t *outVcount) {
-    if (!filepath || !outVcount) return NULL;
+/* -------------------------------------------------------------------------
+ * Parser glTF 2.0 + KHR_mesh_quantization (sin compatibilidad legacy v1)
+ * ---------------------------------------------------------------------- */
 
-    FILE *f = fopen(filepath, "rb");
-    if (!f) {
-        fprintf(stderr, "[SectorSystem] No se pudo abrir sector: %s\n", filepath);
-        return NULL;
-    }
+typedef struct {
+    const cgltf_accessor *pos;
+    const cgltf_accessor *norm;
+    const cgltf_accessor *uv;
+    const cgltf_accessor *col;
+    const cgltf_accessor *em;
+    const cgltf_accessor *mat;
+    const cgltf_accessor *indices;
+    int cx;
+    int cz;
+} SectorPrimDesc;
 
-    /* Leer encabezado glTF 2.0 binario */
-    uint32_t header[3];
-    if (fread(header, sizeof(uint32_t), 3, f) != 3 || header[0] != 0x46546C67) {
-        fprintf(stderr, "[SectorSystem] Cabecera GLB inválida en %s\n", filepath);
-        fclose(f);
-        return NULL;
-    }
-
-    /* Chunk 0: JSON */
-    uint32_t c0_hdr[2];
-    if (fread(c0_hdr, sizeof(uint32_t), 2, f) != 2 ||
-        fseek(f, (long)c0_hdr[0], SEEK_CUR) != 0) {
-        fclose(f);
-        return NULL;
-    }
-
-    /* Chunk 1: BIN */
-    uint32_t c1_hdr[2];
-    if (fread(c1_hdr, sizeof(uint32_t), 2, f) != 2 || c1_hdr[1] != 0x004E4942) {
-        fclose(f);
-        return NULL;
-    }
-
-    uint32_t vcount = expectedVcount;
-    uint32_t glb_vcount = c1_hdr[0] / 56;
-    if (glb_vcount > 0 && vcount != glb_vcount) {
-        printf("[SectorSystem] Auto-sincronizando %s: manifiesto=%u -> glb=%u\n",
-               filepath, vcount, glb_vcount);
-        vcount = glb_vcount;
-    }
-
-    if (vcount == 0) {
-        fclose(f);
-        return NULL;
-    }
-
-    /* Leer los 5 bloques de atributos (pos, norm, uv, col, em = 52 bytes/vértice) en un solo malloc + fread */
-    size_t rawBytes = (size_t)vcount * 52;
-    uint8_t *rawBuf = (uint8_t*)malloc(rawBytes);
-    if (!rawBuf) {
-        fprintf(stderr, "[SectorSystem] Error de memoria leyendo buffers de %s\n", filepath);
-        fclose(f);
-        return NULL;
-    }
-
-    size_t bytesRead = fread(rawBuf, 1, rawBytes, f);
-    fclose(f);
-    if (bytesRead != rawBytes) {
-        fprintf(stderr, "[SectorSystem] Lectura incompleta de %s (%zu/%zu bytes)\n",
-                filepath, bytesRead, rawBytes);
-        free(rawBuf);
-        return NULL;
-    }
-
-    *outVcount = vcount;
-    return rawBuf;
+void sector_system_free_staged(SectorStagedData *staged) {
+    if (!staged) return;
+    free(staged->vertices);
+    free(staged->indices);
+    free(staged);
 }
 
-static void interleave_sector_vertices(Vertex *outV, const uint8_t *rawBuf, uint32_t vcount) {
-    const float *posBuf  = (const float *)(rawBuf);
-    const float *normBuf = (const float *)(rawBuf + (size_t)vcount * 12);
-    const float *uvBuf   = (const float *)(rawBuf + (size_t)vcount * 24);
-    const float *colBuf  = (const float *)(rawBuf + (size_t)vcount * 32);
-    const float *emBuf   = (const float *)(rawBuf + (size_t)vcount * 48);
-
-    for (uint32_t i = 0; i < vcount; i++) {
-        outV[i].x = posBuf[i * 3 + 0];
-        outV[i].y = posBuf[i * 3 + 1];
-        outV[i].z = posBuf[i * 3 + 2];
-
-        outV[i].nx = normBuf[i * 3 + 0];
-        outV[i].ny = normBuf[i * 3 + 1];
-        outV[i].nz = normBuf[i * 3 + 2];
-
-        outV[i].u = uvBuf[i * 2 + 0];
-        outV[i].v = uvBuf[i * 2 + 1];
-
-        outV[i].r = colBuf[i * 4 + 0];
-        outV[i].g = colBuf[i * 4 + 1];
-        outV[i].b = colBuf[i * 4 + 2];
-        outV[i].a = colBuf[i * 4 + 3];
-
-        outV[i].emission = emBuf[i];
+static int has_required_extension(const cgltf_data *data, const char *extName) {
+    for (cgltf_size i = 0; i < data->extensions_required_count; i++) {
+        if (data->extensions_required[i] &&
+            strcmp(data->extensions_required[i], extName) == 0) {
+            return 1;
+        }
     }
+    return 0;
 }
 
-static void write_sector_vertices(void *dst, const Vertex *staged, const uint8_t *rawBuf, uint32_t vcount) {
-    if (staged) {
-        memcpy(dst, staged, (size_t)vcount * sizeof(Vertex));
-    } else if (rawBuf) {
-        interleave_sector_vertices((Vertex*)dst, rawBuf, vcount);
-    }
+static int accessor_range_valid(const cgltf_accessor *acc, size_t elemBytes) {
+    if (!acc || !acc->buffer_view || acc->count == 0) return 0;
+    const uint8_t *bvData = cgltf_buffer_view_data(acc->buffer_view);
+    if (!bvData) return 0;
+    if (acc->offset > acc->buffer_view->size) return 0;
+    size_t stride = acc->stride ? acc->stride : elemBytes;
+    if (stride < elemBytes) return 0;
+    if ((acc->count - 1) > (SIZE_MAX - elemBytes) / stride) return 0;
+    size_t needed = (size_t)(acc->count - 1) * stride + elemBytes;
+    return needed <= (acc->buffer_view->size - acc->offset);
 }
+
+static int parse_prim_extras_coords(const cgltf_primitive *prim, int *outCx, int *outCz) {
+    *outCx = 0;
+    *outCz = 0;
+    if (!prim->extras.data || prim->extras.data[0] == '\0') return 0;
+    const char *json = prim->extras.data;
+    const char *end = json + strlen(json);
+    if (!strstr(json, "\"cx\"") || !strstr(json, "\"cz\"")) return 0;
+    *outCx = chunk_parse_int_field(json, end, "cx");
+    *outCz = chunk_parse_int_field(json, end, "cz");
+    return 1;
+}
+
+static int extract_sector_prim_desc(const cgltf_primitive *prim, const char *filepath,
+                                    size_t primIdx, SectorPrimDesc *out) {
+    memset(out, 0, sizeof(*out));
+    for (cgltf_size a = 0; a < prim->attributes_count; a++) {
+        const cgltf_attribute *attr = &prim->attributes[a];
+        if (attr->type == cgltf_attribute_type_position) out->pos = attr->data;
+        else if (attr->type == cgltf_attribute_type_normal) out->norm = attr->data;
+        else if (attr->type == cgltf_attribute_type_texcoord && attr->index == 0) out->uv = attr->data;
+        else if (attr->type == cgltf_attribute_type_color && attr->index == 0) out->col = attr->data;
+        else if (attr->type == cgltf_attribute_type_custom && attr->name) {
+            if (strcmp(attr->name, "_EMISSION") == 0) out->em = attr->data;
+            else if (strcmp(attr->name, "_MAT_ID") == 0) out->mat = attr->data;
+        }
+    }
+    out->indices = prim->indices;
+
+    if (!out->pos || !out->norm || !out->uv || !out->col || !out->em || !out->mat || !out->indices) {
+        fprintf(stderr,
+                "[SectorSystem] Error: formato GLB legacy/incompleto en %s (prim %zu). "
+                "Se requiere POSITION, NORMAL, TEXCOORD_0, COLOR_0, _EMISSION, _MAT_ID e indices.\n",
+                filepath, primIdx);
+        return 0;
+    }
+
+    cgltf_size vcount = out->pos->count;
+    if (vcount == 0 ||
+        out->norm->count != vcount ||
+        out->uv->count != vcount ||
+        out->col->count != vcount ||
+        out->em->count != vcount ||
+        out->mat->count != vcount) {
+        fprintf(stderr, "[SectorSystem] Error: conteos de atributos inconsistentes en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+
+    if (out->pos->type != cgltf_type_vec3 || out->pos->component_type != cgltf_component_type_r_32f ||
+        !out->pos->has_min || !out->pos->has_max) {
+        fprintf(stderr, "[SectorSystem] Error: POSITION inválida o sin min/max en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+    if (out->norm->type != cgltf_type_vec3 || out->norm->component_type != cgltf_component_type_r_8 ||
+        !out->norm->normalized) {
+        fprintf(stderr, "[SectorSystem] Error: NORMAL debe ser VEC3 BYTE normalized (v2) en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+    if (out->uv->type != cgltf_type_vec2 || out->uv->component_type != cgltf_component_type_r_16u ||
+        !out->uv->normalized) {
+        fprintf(stderr, "[SectorSystem] Error: TEXCOORD_0 debe ser VEC2 UNSIGNED_SHORT normalized (v2) en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+    if (out->col->type != cgltf_type_vec4 || out->col->component_type != cgltf_component_type_r_8u ||
+        !out->col->normalized) {
+        fprintf(stderr, "[SectorSystem] Error: COLOR_0 debe ser VEC4 UNSIGNED_BYTE normalized (v2) en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+    if (out->em->type != cgltf_type_scalar || out->em->component_type != cgltf_component_type_r_32f) {
+        fprintf(stderr, "[SectorSystem] Error: _EMISSION debe ser SCALAR FLOAT en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+    if (out->mat->type != cgltf_type_scalar || out->mat->component_type != cgltf_component_type_r_8u ||
+        out->mat->normalized) {
+        fprintf(stderr, "[SectorSystem] Error: _MAT_ID debe ser SCALAR UNSIGNED_BYTE entero en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+    if (out->indices->type != cgltf_type_scalar || out->indices->count == 0 ||
+        (out->indices->component_type != cgltf_component_type_r_16u &&
+         out->indices->component_type != cgltf_component_type_r_32u)) {
+        fprintf(stderr, "[SectorSystem] Error: indices inválidos (se requiere uint16/uint32) en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+    if ((out->indices->count % 3) != 0) {
+        fprintf(stderr, "[SectorSystem] Error: indices no múltiplo de 3 en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+
+    size_t idxElemSize = (out->indices->component_type == cgltf_component_type_r_16u) ? 2 : 4;
+    if (!accessor_range_valid(out->pos, 12) ||
+        !accessor_range_valid(out->norm, 3) ||
+        !accessor_range_valid(out->uv, 4) ||
+        !accessor_range_valid(out->col, 4) ||
+        !accessor_range_valid(out->em, 4) ||
+        !accessor_range_valid(out->mat, 1) ||
+        !accessor_range_valid(out->indices, idxElemSize)) {
+        fprintf(stderr, "[SectorSystem] Error: bufferView truncado o fuera de rango en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+
+    if (!isfinite(out->pos->min[0]) || !isfinite(out->pos->min[1]) || !isfinite(out->pos->min[2]) ||
+        !isfinite(out->pos->max[0]) || !isfinite(out->pos->max[1]) || !isfinite(out->pos->max[2]) ||
+        out->pos->min[0] > out->pos->max[0] ||
+        out->pos->min[1] > out->pos->max[1] ||
+        out->pos->min[2] > out->pos->max[2]) {
+        fprintf(stderr, "[SectorSystem] Error: AABB inválido en POSITION en %s (prim %zu)\n",
+                filepath, primIdx);
+        return 0;
+    }
+
+    (void)parse_prim_extras_coords(prim, &out->cx, &out->cz);
+    return 1;
+}
+
+static int decode_prim_vertices(const SectorPrimDesc *desc, Vertex *dst,
+                                const char *filepath, size_t primIdx) {
+    cgltf_size vcount = desc->pos->count;
+    const uint8_t *posBase  = cgltf_buffer_view_data(desc->pos->buffer_view)  + desc->pos->offset;
+    const uint8_t *normBase = cgltf_buffer_view_data(desc->norm->buffer_view) + desc->norm->offset;
+    const uint8_t *uvBase   = cgltf_buffer_view_data(desc->uv->buffer_view)   + desc->uv->offset;
+    const uint8_t *colBase  = cgltf_buffer_view_data(desc->col->buffer_view)  + desc->col->offset;
+    const uint8_t *emBase   = cgltf_buffer_view_data(desc->em->buffer_view)   + desc->em->offset;
+    const uint8_t *matBase  = cgltf_buffer_view_data(desc->mat->buffer_view)  + desc->mat->offset;
+
+    size_t posStride  = desc->pos->stride  ? desc->pos->stride  : 12;
+    size_t normStride = desc->norm->stride ? desc->norm->stride : 3;
+    size_t uvStride   = desc->uv->stride   ? desc->uv->stride   : 4;
+    size_t colStride  = desc->col->stride  ? desc->col->stride  : 4;
+    size_t emStride   = desc->em->stride   ? desc->em->stride   : 4;
+    size_t matStride  = desc->mat->stride  ? desc->mat->stride  : 1;
+
+    for (cgltf_size i = 0; i < vcount; i++) {
+        float pos[3];
+        memcpy(pos, posBase + i * posStride, 12);
+        int8_t nrm[3];
+        memcpy(nrm, normBase + i * normStride, 3);
+        uint16_t uv[2];
+        memcpy(uv, uvBase + i * uvStride, 4);
+        uint8_t col[4];
+        memcpy(col, colBase + i * colStride, 4);
+        float em;
+        memcpy(&em, emBase + i * emStride, 4);
+        uint8_t matId = matBase[i * matStride];
+        if (matId >= MAT_ID_COUNT) {
+            fprintf(stderr, "[SectorSystem] Error: _MAT_ID=%u fuera de rango en %s (prim %zu)\n",
+                    (unsigned)matId, filepath, primIdx);
+            return 0;
+        }
+
+        Vertex *v = &dst[i];
+        v->x = pos[0];
+        v->y = pos[1];
+        v->z = pos[2];
+        v->nx = nrm[0];
+        v->ny = nrm[1];
+        v->nz = nrm[2];
+        v->n_pad = 0;
+        v->u = uv[0];
+        v->v = uv[1];
+        v->r = col[0];
+        v->g = col[1];
+        v->b = col[2];
+        v->a = col[3];
+        v->emission = em;
+        v->matId = matId;
+        v->pad[0] = 0;
+        v->pad[1] = 0;
+        v->pad[2] = 0;
+    }
+    return 1;
+}
+
+static int decode_prim_indices(const SectorPrimDesc *desc, uint8_t *dstBytes,
+                               const char *filepath, size_t primIdx) {
+    const uint8_t *srcBase = cgltf_buffer_view_data(desc->indices->buffer_view) + desc->indices->offset;
+    cgltf_size icount = desc->indices->count;
+    cgltf_size vcount = desc->pos->count;
+
+    if (desc->indices->component_type == cgltf_component_type_r_16u) {
+        size_t stride = desc->indices->stride ? desc->indices->stride : 2;
+        uint16_t *dst = (uint16_t *)dstBytes;
+        for (cgltf_size i = 0; i < icount; i++) {
+            uint16_t idx = 0;
+            memcpy(&idx, srcBase + i * stride, 2);
+            if ((cgltf_size)idx >= vcount) {
+                fprintf(stderr, "[SectorSystem] Error: índice uint16 %u >= %zu en %s (prim %zu)\n",
+                        (unsigned)idx, (size_t)vcount, filepath, primIdx);
+                return 0;
+            }
+            dst[i] = idx;
+        }
+    } else {
+        size_t stride = desc->indices->stride ? desc->indices->stride : 4;
+        uint32_t *dst = (uint32_t *)dstBytes;
+        for (cgltf_size i = 0; i < icount; i++) {
+            uint32_t idx = 0;
+            memcpy(&idx, srcBase + i * stride, 4);
+            if ((cgltf_size)idx >= vcount) {
+                fprintf(stderr, "[SectorSystem] Error: índice uint32 %u >= %zu en %s (prim %zu)\n",
+                        idx, (size_t)vcount, filepath, primIdx);
+                return 0;
+            }
+            dst[i] = idx;
+        }
+    }
+    return 1;
+}
+
+static int collect_sector_primitives(const cgltf_data *data, const char *filepath,
+                                     SectorPrimDesc descs[MAX_CHUNKS_PER_SECTOR],
+                                     int *outPrimCount,
+                                     size_t *outTotalVerts,
+                                     size_t *outTotalIndices,
+                                     size_t *outU16Bytes,
+                                     size_t *outU32Bytes) {
+    int pCount = 0;
+    size_t totalVerts = 0;
+    size_t totalIndices = 0;
+    size_t u16Bytes = 0;
+    size_t u32Bytes = 0;
+
+    for (cgltf_size m = 0; m < data->meshes_count; m++) {
+        const cgltf_mesh *mesh = &data->meshes[m];
+        for (cgltf_size p = 0; p < mesh->primitives_count; p++) {
+            const cgltf_primitive *prim = &mesh->primitives[p];
+            if (prim->type != cgltf_primitive_type_triangles) continue;
+            if (pCount >= MAX_CHUNKS_PER_SECTOR) {
+                fprintf(stderr, "[SectorSystem] Error: %s excede MAX_CHUNKS_PER_SECTOR (%d)\n",
+                        filepath, MAX_CHUNKS_PER_SECTOR);
+                return 0;
+            }
+            if (!extract_sector_prim_desc(prim, filepath, (size_t)pCount, &descs[pCount])) {
+                return 0;
+            }
+            const SectorPrimDesc *d = &descs[pCount];
+            if (d->pos->count > (size_t)INT32_MAX - totalVerts) {
+                fprintf(stderr, "[SectorSystem] Error: overflow de vertexOffset en %s\n", filepath);
+                return 0;
+            }
+            if (d->indices->count > (size_t)UINT32_MAX - totalIndices) {
+                fprintf(stderr, "[SectorSystem] Error: overflow de índices en %s\n", filepath);
+                return 0;
+            }
+            totalVerts += d->pos->count;
+            totalIndices += d->indices->count;
+            if (d->indices->component_type == cgltf_component_type_r_16u) {
+                if (d->indices->count > (SIZE_MAX - u16Bytes) / 2) return 0;
+                u16Bytes += d->indices->count * 2;
+            } else {
+                if (d->indices->count > (SIZE_MAX - u32Bytes) / 4) return 0;
+                u32Bytes += d->indices->count * 4;
+            }
+            pCount++;
+        }
+    }
+
+    if (pCount == 0 || totalVerts == 0 || totalIndices == 0) {
+        fprintf(stderr, "[SectorSystem] Error: sin primitivas triangulares válidas en %s\n", filepath);
+        return 0;
+    }
+
+    *outPrimCount = pCount;
+    *outTotalVerts = totalVerts;
+    *outTotalIndices = totalIndices;
+    *outU16Bytes = u16Bytes;
+    *outU32Bytes = u32Bytes;
+    return 1;
+}
+
+SectorStagedData* sector_system_read_glb(const char *filepath) {
+    if (!filepath || filepath[0] == '\0') return NULL;
+
+    cgltf_options options = {0};
+    cgltf_data *data = NULL;
+    cgltf_result res = cgltf_parse_file(&options, filepath, &data);
+    if (res != cgltf_result_success) {
+        fprintf(stderr, "[SectorSystem] Error parseando GLB %s (cgltf=%d)\n", filepath, (int)res);
+        return NULL;
+    }
+
+    if (!has_required_extension(data, "KHR_mesh_quantization")) {
+        fprintf(stderr,
+                "[SectorSystem] Error: GLB legacy/incompatible sin KHR_mesh_quantization: %s. "
+                "Regenera los sectores con tools/generate_sector.py (formato unificado v2).\n",
+                filepath);
+        cgltf_free(data);
+        return NULL;
+    }
+
+    res = cgltf_load_buffers(&options, data, filepath);
+    if (res != cgltf_result_success) {
+        fprintf(stderr, "[SectorSystem] Error cargando buffers GLB %s (cgltf=%d)\n", filepath, (int)res);
+        cgltf_free(data);
+        return NULL;
+    }
+
+    SectorPrimDesc descs[MAX_CHUNKS_PER_SECTOR];
+    int pCount = 0;
+    size_t totalVerts = 0, totalIndices = 0, u16Bytes = 0, u32Bytes = 0;
+    if (!collect_sector_primitives(data, filepath, descs, &pCount,
+                                   &totalVerts, &totalIndices, &u16Bytes, &u32Bytes)) {
+        cgltf_free(data);
+        return NULL;
+    }
+
+    size_t u32BaseByteOffset = (u16Bytes + 3u) & ~(size_t)3u;
+    if (u32Bytes > SIZE_MAX - u32BaseByteOffset || u32BaseByteOffset > (size_t)UINT32_MAX) {
+        cgltf_free(data);
+        return NULL;
+    }
+    size_t totalIndexBytes = u32BaseByteOffset + u32Bytes;
+
+    SectorStagedData *staged = (SectorStagedData *)calloc(1, sizeof(SectorStagedData));
+    if (!staged) {
+        cgltf_free(data);
+        return NULL;
+    }
+    staged->vertices = (Vertex *)malloc(totalVerts * sizeof(Vertex));
+    staged->indices = (uint8_t *)calloc(1, totalIndexBytes > 0 ? totalIndexBytes : 1);
+    if (!staged->vertices || !staged->indices) {
+        sector_system_free_staged(staged);
+        cgltf_free(data);
+        return NULL;
+    }
+
+    size_t vertCursor = 0;
+    uint32_t u16ElemCursor = 0;
+    uint32_t u32ElemCursor = 0;
+
+    for (int i = 0; i < pCount; i++) {
+        const SectorPrimDesc *d = &descs[i];
+        if (!decode_prim_vertices(d, staged->vertices + vertCursor, filepath, (size_t)i)) {
+            sector_system_free_staged(staged);
+            cgltf_free(data);
+            return NULL;
+        }
+
+        Chunk *chk = &staged->chunks[i];
+        memset(chk, 0, sizeof(Chunk));
+        chk->cx = d->cx;
+        chk->cz = d->cz;
+        chk->count = (uint32_t)d->indices->count;
+        chk->vertexOffset = (int32_t)vertCursor;
+        chk->aabb.min_x = (float)d->pos->min[0];
+        chk->aabb.min_y = (float)d->pos->min[1];
+        chk->aabb.min_z = (float)d->pos->min[2];
+        chk->aabb.max_x = (float)d->pos->max[0];
+        chk->aabb.max_y = (float)d->pos->max[1];
+        chk->aabb.max_z = (float)d->pos->max[2];
+
+        if (d->indices->component_type == cgltf_component_type_r_16u) {
+            chk->indexIs32Bit = 0;
+            chk->indexByteOffset = 0;
+            chk->start = u16ElemCursor;
+            if (!decode_prim_indices(d, staged->indices + (size_t)u16ElemCursor * 2, filepath, (size_t)i)) {
+                sector_system_free_staged(staged);
+                cgltf_free(data);
+                return NULL;
+            }
+            u16ElemCursor += (uint32_t)d->indices->count;
+        } else {
+            chk->indexIs32Bit = 1;
+            chk->indexByteOffset = (uint32_t)u32BaseByteOffset;
+            chk->start = u32ElemCursor;
+            if (!decode_prim_indices(d, staged->indices + u32BaseByteOffset + (size_t)u32ElemCursor * 4,
+                                     filepath, (size_t)i)) {
+                sector_system_free_staged(staged);
+                cgltf_free(data);
+                return NULL;
+            }
+            u32ElemCursor += (uint32_t)d->indices->count;
+        }
+
+        if (i == 0) {
+            staged->aabb = chk->aabb;
+        } else {
+            if (chk->aabb.min_x < staged->aabb.min_x) staged->aabb.min_x = chk->aabb.min_x;
+            if (chk->aabb.min_y < staged->aabb.min_y) staged->aabb.min_y = chk->aabb.min_y;
+            if (chk->aabb.min_z < staged->aabb.min_z) staged->aabb.min_z = chk->aabb.min_z;
+            if (chk->aabb.max_x > staged->aabb.max_x) staged->aabb.max_x = chk->aabb.max_x;
+            if (chk->aabb.max_y > staged->aabb.max_y) staged->aabb.max_y = chk->aabb.max_y;
+            if (chk->aabb.max_z > staged->aabb.max_z) staged->aabb.max_z = chk->aabb.max_z;
+        }
+
+        vertCursor += d->pos->count;
+    }
+
+    staged->vertexCount = (uint32_t)totalVerts;
+    staged->indexBytes = totalIndexBytes;
+    staged->indexCount = (uint32_t)totalIndices;
+    staged->chunkCount = pCount;
+    cgltf_free(data);
+    return staged;
+}
+
+/* -------------------------------------------------------------------------
+ * Subida a GPU (Vertex + Index Buffers)
+ * ---------------------------------------------------------------------- */
 
 static void clear_sector_gpu_handles(MacroSector *sec) {
     sec->vertexBuffer = VK_NULL_HANDLE;
@@ -339,6 +626,9 @@ static void clear_sector_gpu_handles(MacroSector *sec) {
     sec->indexBuffer = VK_NULL_HANDLE;
     sec->indexMemory = VK_NULL_HANDLE;
     sec->mappedIndices = NULL;
+    memset(&sec->indexSub, 0, sizeof(sec->indexSub));
+    sec->indexAllocSize = 0;
+    sec->indexInVramPool = 0;
 }
 
 static int is_direct_uma(const struct VulkanEngine *eng) {
@@ -440,13 +730,12 @@ static void destroy_sector_staging(struct VulkanEngine *eng, SectorStagingBuffer
     }
 }
 
-static int create_sector_staging(struct VulkanEngine *eng, VkDeviceSize vBufferSize,
-                                 const Vertex *staged, const uint8_t *rawBuf, uint32_t vcount,
-                                 SectorStagingBuffer *outStg) {
+static int create_sector_staging(struct VulkanEngine *eng, const void *srcData,
+                                 VkDeviceSize byteSize, SectorStagingBuffer *outStg) {
     memset(outStg, 0, sizeof(*outStg));
     VkBufferCreateInfo stgInfo = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = vBufferSize,
+        .size = byteSize,
         .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE
     };
@@ -464,13 +753,13 @@ static int create_sector_staging(struct VulkanEngine *eng, VkDeviceSize vBufferS
         outStg->allocSize = stgReq.size;
         outStg->inPool = 1;
         if (outStg->sub.mappedPtr != NULL) {
-            write_sector_vertices(outStg->sub.mappedPtr, staged, rawBuf, vcount);
+            memcpy(outStg->sub.mappedPtr, srcData, (size_t)byteSize);
             return 1;
         }
         void *tmpMapped = NULL;
         if (vkMapMemory(eng->device, outStg->sub.memory, outStg->sub.offset,
-                        vBufferSize, 0, &tmpMapped) == VK_SUCCESS) {
-            write_sector_vertices(tmpMapped, staged, rawBuf, vcount);
+                        byteSize, 0, &tmpMapped) == VK_SUCCESS) {
+            memcpy(tmpMapped, srcData, (size_t)byteSize);
             vkUnmapMemory(eng->device, outStg->sub.memory);
             return 1;
         }
@@ -497,160 +786,212 @@ static int create_sector_staging(struct VulkanEngine *eng, VkDeviceSize vBufferS
 
     void *mapped = NULL;
     if (vkBindBufferMemory(eng->device, outStg->buffer, outStg->dedicatedMem, 0) != VK_SUCCESS ||
-        vkMapMemory(eng->device, outStg->dedicatedMem, 0, vBufferSize, 0, &mapped) != VK_SUCCESS) {
+        vkMapMemory(eng->device, outStg->dedicatedMem, 0, byteSize, 0, &mapped) != VK_SUCCESS) {
         destroy_sector_staging(eng, outStg);
         return 0;
     }
 
-    write_sector_vertices(mapped, staged, rawBuf, vcount);
+    memcpy(mapped, srcData, (size_t)byteSize);
     vkUnmapMemory(eng->device, outStg->dedicatedMem);
     return 1;
 }
 
-static int upload_sector_vram_staged(struct VulkanEngine *eng, MacroSector *sec, VkDeviceSize vBufferSize,
-                                     const Vertex *staged, const uint8_t *rawBuf, uint32_t vcount) {
-    VkBufferCreateInfo vbInfo = {
+static void release_gpu_buffer_now(struct VulkanEngine *eng, VkBuffer *buf, VkDeviceMemory *mem,
+                                   VulkanSuballocation *sub, VkDeviceSize *allocSize, int *inVramPool) {
+    if (*buf != VK_NULL_HANDLE) {
+        vkDestroyBuffer(eng->device, *buf, NULL);
+        *buf = VK_NULL_HANDLE;
+    }
+    if (*mem != VK_NULL_HANDLE) {
+        vkFreeMemory(eng->device, *mem, NULL);
+        *mem = VK_NULL_HANDLE;
+    }
+    if (sub->memory != VK_NULL_HANDLE) {
+        VulkanMemoryPool *pool = (*inVramPool) ? &eng->vramBufferPool : &eng->hostVisiblePool;
+        vulkan_memory_pool_free_suballocation(pool, *sub, *allocSize);
+        memset(sub, 0, sizeof(*sub));
+        *allocSize = 0;
+        *inVramPool = 0;
+    }
+}
+
+static int upload_buffer_vram_staged(struct VulkanEngine *eng, const void *srcData,
+                                     VkDeviceSize byteSize, VkBufferUsageFlags usage,
+                                     VkBuffer *outBuf, VulkanSuballocation *outSub,
+                                     VkDeviceSize *outAllocSize, int *outInVramPool) {
+    VkBufferCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = vBufferSize,
-        .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        .size = byteSize,
+        .usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE
     };
-    if (vkCreateBuffer(eng->device, &vbInfo, NULL, &sec->vertexBuffer) != VK_SUCCESS) {
-        clear_sector_gpu_handles(sec);
+    if (vkCreateBuffer(eng->device, &info, NULL, outBuf) != VK_SUCCESS) {
+        *outBuf = VK_NULL_HANDLE;
         return 0;
     }
 
-    VkMemoryRequirements vMemReq;
-    vkGetBufferMemoryRequirements(eng->device, sec->vertexBuffer, &vMemReq);
-
-    if (!vulkan_memory_pool_bind_buffer(&eng->vramBufferPool, sec->vertexBuffer, &sec->vertexSub)) {
-        vkDestroyBuffer(eng->device, sec->vertexBuffer, NULL);
-        clear_sector_gpu_handles(sec);
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(eng->device, *outBuf, &req);
+    if (!vulkan_memory_pool_bind_buffer(&eng->vramBufferPool, *outBuf, outSub)) {
+        vkDestroyBuffer(eng->device, *outBuf, NULL);
+        *outBuf = VK_NULL_HANDLE;
         return 0;
     }
-    sec->vertexAllocSize = vMemReq.size;
-    sec->vertexInVramPool = 1;
+    *outAllocSize = req.size;
+    *outInVramPool = 1;
 
     SectorStagingBuffer stg;
-    int ok = create_sector_staging(eng, vBufferSize, staged, rawBuf, vcount, &stg);
+    int ok = create_sector_staging(eng, srcData, byteSize, &stg);
     if (ok) {
-        ok = copy_buffer_one_time(eng, stg.buffer, sec->vertexBuffer, vBufferSize);
+        ok = copy_buffer_one_time(eng, stg.buffer, *outBuf, byteSize);
     }
     destroy_sector_staging(eng, &stg);
 
     if (!ok) {
-        vkDestroyBuffer(eng->device, sec->vertexBuffer, NULL);
-        vulkan_memory_pool_free_suballocation(&eng->vramBufferPool, sec->vertexSub, sec->vertexAllocSize);
-        clear_sector_gpu_handles(sec);
+        vkDestroyBuffer(eng->device, *outBuf, NULL);
+        *outBuf = VK_NULL_HANDLE;
+        vulkan_memory_pool_free_suballocation(&eng->vramBufferPool, *outSub, *outAllocSize);
+        memset(outSub, 0, sizeof(*outSub));
+        *outAllocSize = 0;
+        *outInVramPool = 0;
         return 0;
     }
     return 1;
 }
 
-static int upload_sector_dedicated(struct VulkanEngine *eng, MacroSector *sec,
-                                   const VkMemoryRequirements *vMemReq, VkDeviceSize vBufferSize,
-                                   const Vertex *staged, const uint8_t *rawBuf, uint32_t vcount) {
-    uint32_t hostMemType = find_memory_type(eng->physicalDevice, vMemReq->memoryTypeBits,
-                                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (hostMemType == UINT32_MAX) return 0;
-
-    VkMemoryAllocateInfo vAllocInfo = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = vMemReq->size,
-        .memoryTypeIndex = hostMemType
-    };
-    if (vkAllocateMemory(eng->device, &vAllocInfo, NULL, &sec->vertexMemory) != VK_SUCCESS) {
-        return 0;
-    }
-    if (vkBindBufferMemory(eng->device, sec->vertexBuffer, sec->vertexMemory, 0) != VK_SUCCESS ||
-        vkMapMemory(eng->device, sec->vertexMemory, 0, vBufferSize, 0, &sec->mappedVertices) != VK_SUCCESS) {
-        vkFreeMemory(eng->device, sec->vertexMemory, NULL);
-        sec->vertexMemory = VK_NULL_HANDLE;
-        sec->mappedVertices = NULL;
-        return 0;
-    }
-
-    write_sector_vertices(sec->mappedVertices, staged, rawBuf, vcount);
-    vkUnmapMemory(eng->device, sec->vertexMemory);
-    sec->mappedVertices = NULL;
-    return 1;
-}
-
-/*
- * Ruta de respaldo en memoria host-visible cuando falla la carga por staging a VRAM.
- * Intenta subasignar desde hostVisiblePool y, si no hay espacio, usa memoria dedicada.
- */
-static int upload_sector_host_fallback(struct VulkanEngine *eng, MacroSector *sec,
-                                       VkDeviceSize vBufferSize, const Vertex *staged,
-                                       const uint8_t *rawBuf, uint32_t vcount) {
-    VkBufferCreateInfo vbInfo = {
+static int upload_buffer_host_fallback(struct VulkanEngine *eng, const void *srcData,
+                                       VkDeviceSize byteSize, VkBufferUsageFlags usage,
+                                       VkBuffer *outBuf, VkDeviceMemory *outMem,
+                                       VulkanSuballocation *outSub, VkDeviceSize *outAllocSize,
+                                       int *outInVramPool) {
+    VkBufferCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = vBufferSize,
-        .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        .size = byteSize,
+        .usage = usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE
     };
-    if (vkCreateBuffer(eng->device, &vbInfo, NULL, &sec->vertexBuffer) != VK_SUCCESS) {
+    if (vkCreateBuffer(eng->device, &info, NULL, outBuf) != VK_SUCCESS) {
+        *outBuf = VK_NULL_HANDLE;
         return 0;
     }
 
-    VkMemoryRequirements vMemReq;
-    vkGetBufferMemoryRequirements(eng->device, sec->vertexBuffer, &vMemReq);
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(eng->device, *outBuf, &req);
 
     if (eng->hostVisiblePool.device != VK_NULL_HANDLE &&
-        vulkan_memory_pool_bind_buffer(&eng->hostVisiblePool, sec->vertexBuffer, &sec->vertexSub)) {
-        sec->vertexAllocSize = vMemReq.size;
-        sec->vertexInVramPool = 0;
-        if (sec->vertexSub.mappedPtr != NULL) {
-            write_sector_vertices(sec->vertexSub.mappedPtr, staged, rawBuf, vcount);
+        vulkan_memory_pool_bind_buffer(&eng->hostVisiblePool, *outBuf, outSub)) {
+        *outAllocSize = req.size;
+        *outInVramPool = 0;
+        if (outSub->mappedPtr != NULL) {
+            memcpy(outSub->mappedPtr, srcData, (size_t)byteSize);
             return 1;
         }
         void *tmpMapped = NULL;
-        if (vkMapMemory(eng->device, sec->vertexSub.memory, sec->vertexSub.offset,
-                        vBufferSize, 0, &tmpMapped) != VK_SUCCESS) {
-            vkDestroyBuffer(eng->device, sec->vertexBuffer, NULL);
-            vulkan_memory_pool_free_suballocation(&eng->hostVisiblePool, sec->vertexSub, sec->vertexAllocSize);
-            clear_sector_gpu_handles(sec);
-            return 0;
+        if (vkMapMemory(eng->device, outSub->memory, outSub->offset,
+                        byteSize, 0, &tmpMapped) == VK_SUCCESS) {
+            memcpy(tmpMapped, srcData, (size_t)byteSize);
+            vkUnmapMemory(eng->device, outSub->memory);
+            return 1;
         }
-        write_sector_vertices(tmpMapped, staged, rawBuf, vcount);
-        vkUnmapMemory(eng->device, sec->vertexSub.memory);
-        return 1;
-    }
-
-    if (!upload_sector_dedicated(eng, sec, &vMemReq, vBufferSize, staged, rawBuf, vcount)) {
-        vkDestroyBuffer(eng->device, sec->vertexBuffer, NULL);
-        clear_sector_gpu_handles(sec);
+        vkDestroyBuffer(eng->device, *outBuf, NULL);
+        *outBuf = VK_NULL_HANDLE;
+        vulkan_memory_pool_free_suballocation(&eng->hostVisiblePool, *outSub, *outAllocSize);
+        memset(outSub, 0, sizeof(*outSub));
+        *outAllocSize = 0;
         return 0;
     }
+
+    uint32_t hostMemType = find_memory_type(eng->physicalDevice, req.memoryTypeBits,
+                                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (hostMemType == UINT32_MAX) {
+        vkDestroyBuffer(eng->device, *outBuf, NULL);
+        *outBuf = VK_NULL_HANDLE;
+        return 0;
+    }
+
+    VkMemoryAllocateInfo allocInfo = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = req.size,
+        .memoryTypeIndex = hostMemType
+    };
+    if (vkAllocateMemory(eng->device, &allocInfo, NULL, outMem) != VK_SUCCESS) {
+        vkDestroyBuffer(eng->device, *outBuf, NULL);
+        *outBuf = VK_NULL_HANDLE;
+        *outMem = VK_NULL_HANDLE;
+        return 0;
+    }
+
+    void *mapped = NULL;
+    if (vkBindBufferMemory(eng->device, *outBuf, *outMem, 0) != VK_SUCCESS ||
+        vkMapMemory(eng->device, *outMem, 0, byteSize, 0, &mapped) != VK_SUCCESS) {
+        vkFreeMemory(eng->device, *outMem, NULL);
+        vkDestroyBuffer(eng->device, *outBuf, NULL);
+        *outMem = VK_NULL_HANDLE;
+        *outBuf = VK_NULL_HANDLE;
+        return 0;
+    }
+
+    memcpy(mapped, srcData, (size_t)byteSize);
+    vkUnmapMemory(eng->device, *outMem);
     return 1;
 }
 
-static int upload_sector_to_gpu_buffer(SectorSystem *ss, struct VulkanEngine *eng, MacroSector *sec,
-                                       const Vertex *staged, const uint8_t *rawBuf, uint32_t vcount) {
-    if (!ss || !eng || !sec || eng->device == VK_NULL_HANDLE || vcount == 0) return 0;
-    if (!staged && !rawBuf) return 0;
-    if (sec->isLoaded) return 1;
-
-    clear_sector_gpu_handles(sec);
-    VkDeviceSize vBufferSize = (VkDeviceSize)vcount * sizeof(Vertex);
-
-    int uploaded = 0;
+static int upload_sector_buffer(struct VulkanEngine *eng, const void *srcData,
+                                VkDeviceSize byteSize, VkBufferUsageFlags usage,
+                                VkBuffer *outBuf, VkDeviceMemory *outMem,
+                                VulkanSuballocation *outSub, VkDeviceSize *outAllocSize,
+                                int *outInVramPool) {
     if (!is_direct_uma(eng) &&
         eng->vramBufferPool.device != VK_NULL_HANDLE &&
         eng->commandPool != VK_NULL_HANDLE &&
         eng->graphicsQueue != VK_NULL_HANDLE) {
-        uploaded = upload_sector_vram_staged(eng, sec, vBufferSize, staged, rawBuf, vcount);
+        if (upload_buffer_vram_staged(eng, srcData, byteSize, usage,
+                                      outBuf, outSub, outAllocSize, outInVramPool)) {
+            return 1;
+        }
+    }
+    return upload_buffer_host_fallback(eng, srcData, byteSize, usage,
+                                       outBuf, outMem, outSub, outAllocSize, outInVramPool);
+}
+
+static int upload_sector_to_gpu(SectorSystem *ss, struct VulkanEngine *eng,
+                                MacroSector *sec, const SectorStagedData *staged) {
+    if (!ss || !eng || !sec || !staged || eng->device == VK_NULL_HANDLE) return 0;
+    if (!staged->vertices || staged->vertexCount == 0 ||
+        !staged->indices || staged->indexBytes == 0 || staged->chunkCount <= 0) {
+        return 0;
+    }
+    if (sec->isLoaded) return 1;
+
+    clear_sector_gpu_handles(sec);
+    VkDeviceSize vBytes = (VkDeviceSize)staged->vertexCount * sizeof(Vertex);
+    VkDeviceSize iBytes = (VkDeviceSize)staged->indexBytes;
+
+    if (!upload_sector_buffer(eng, staged->vertices, vBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                              &sec->vertexBuffer, &sec->vertexMemory,
+                              &sec->vertexSub, &sec->vertexAllocSize, &sec->vertexInVramPool)) {
+        return 0;
     }
 
-    if (!uploaded && !upload_sector_host_fallback(eng, sec, vBufferSize, staged, rawBuf, vcount)) {
+    if (!upload_sector_buffer(eng, staged->indices, iBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                              &sec->indexBuffer, &sec->indexMemory,
+                              &sec->indexSub, &sec->indexAllocSize, &sec->indexInVramPool)) {
+        release_gpu_buffer_now(eng, &sec->vertexBuffer, &sec->vertexMemory,
+                               &sec->vertexSub, &sec->vertexAllocSize, &sec->vertexInVramPool);
+        clear_sector_gpu_handles(sec);
         return 0;
     }
 
     if (ss->syncInitialized) pthread_mutex_lock(&ss->mutex);
-    sec->vertexCount = vcount;
+    sec->vertexCount = staged->vertexCount;
+    sec->indexCount = staged->indexCount;
+    sec->indexBufferBytes = staged->indexBytes;
+    sec->chunkCount = staged->chunkCount;
+    memcpy(sec->chunks, staged->chunks, (size_t)staged->chunkCount * sizeof(Chunk));
+    sec->aabb = staged->aabb;
     sec->isLoaded = 1;
     ss->activeLoadedSectors++;
-    ss->activeLoadedVerts += vcount;
+    ss->activeLoadedVerts += staged->vertexCount;
     if (ss->syncInitialized) pthread_mutex_unlock(&ss->mutex);
     return 1;
 }
@@ -660,15 +1001,12 @@ int sector_system_load_gpu(SectorSystem *ss, struct VulkanEngine *eng, int secto
     MacroSector *sec = &ss->sectors[sectorIdx];
     if (sec->isLoaded) return 1;
 
-    Vertex *staged = NULL;
-    uint32_t stagedVcount = 0;
+    SectorStagedData *staged = NULL;
     if (ss->syncInitialized) {
         pthread_mutex_lock(&ss->mutex);
-        if (sec->loadState == SECTOR_STATE_READY_CPU && sec->stagedVertices != NULL) {
-            staged = sec->stagedVertices;
-            stagedVcount = sec->stagedVertexCount;
-            sec->stagedVertices = NULL;
-            sec->stagedVertexCount = 0;
+        if (sec->loadState == SECTOR_STATE_READY_CPU && sec->staged != NULL) {
+            staged = sec->staged;
+            sec->staged = NULL;
             sec->loadState = SECTOR_STATE_UNLOADED;
         } else if (sec->loadState == SECTOR_STATE_QUEUED_ASYNC) {
             sec->asyncGen++;
@@ -678,22 +1016,17 @@ int sector_system_load_gpu(SectorSystem *ss, struct VulkanEngine *eng, int secto
     }
 
     if (eng->device == VK_NULL_HANDLE) {
-        free(staged);
+        sector_system_free_staged(staged);
         return 0;
     }
 
-    int ok = 0;
-    if (staged && stagedVcount > 0) {
-        ok = upload_sector_to_gpu_buffer(ss, eng, sec, staged, NULL, stagedVcount);
-        free(staged);
-    } else {
-        free(staged);
-        uint32_t vcount = sec->vertexCount;
-        uint8_t *rawBuf = read_sector_glb_attributes(sec->filepath, sec->vertexCount, &vcount);
-        if (!rawBuf) return 0;
-        ok = upload_sector_to_gpu_buffer(ss, eng, sec, NULL, rawBuf, vcount);
-        free(rawBuf);
+    if (!staged) {
+        staged = sector_system_read_glb(sec->filepath);
+        if (!staged) return 0;
     }
+
+    int ok = upload_sector_to_gpu(ss, eng, sec, staged);
+    sector_system_free_staged(staged);
 
     if (ok) {
         if (ss->syncInitialized) pthread_mutex_lock(&ss->mutex);
@@ -704,31 +1037,10 @@ int sector_system_load_gpu(SectorSystem *ss, struct VulkanEngine *eng, int secto
 }
 
 static void free_deferred_sector_entry(struct VulkanEngine *eng, DeferredSectorFree *entry) {
-    if (entry->vertexBuffer != VK_NULL_HANDLE) {
-        vkDestroyBuffer(eng->device, entry->vertexBuffer, NULL);
-        entry->vertexBuffer = VK_NULL_HANDLE;
-    }
-    if (entry->dedicatedVertexMemory != VK_NULL_HANDLE) {
-        vkFreeMemory(eng->device, entry->dedicatedVertexMemory, NULL);
-        entry->dedicatedVertexMemory = VK_NULL_HANDLE;
-    }
-    if (entry->vertexSub.memory != VK_NULL_HANDLE) {
-        VulkanMemoryPool *pool = entry->vertexInVramPool ? &eng->vramBufferPool : &eng->hostVisiblePool;
-        vulkan_memory_pool_free_suballocation(pool,
-                                              entry->vertexSub,
-                                              entry->vertexAllocSize);
-        memset(&entry->vertexSub, 0, sizeof(entry->vertexSub));
-        entry->vertexAllocSize = 0;
-        entry->vertexInVramPool = 0;
-    }
-    if (entry->indexBuffer != VK_NULL_HANDLE) {
-        vkDestroyBuffer(eng->device, entry->indexBuffer, NULL);
-        entry->indexBuffer = VK_NULL_HANDLE;
-    }
-    if (entry->dedicatedIndexMemory != VK_NULL_HANDLE) {
-        vkFreeMemory(eng->device, entry->dedicatedIndexMemory, NULL);
-        entry->dedicatedIndexMemory = VK_NULL_HANDLE;
-    }
+    release_gpu_buffer_now(eng, &entry->vertexBuffer, &entry->dedicatedVertexMemory,
+                           &entry->vertexSub, &entry->vertexAllocSize, &entry->vertexInVramPool);
+    release_gpu_buffer_now(eng, &entry->indexBuffer, &entry->dedicatedIndexMemory,
+                           &entry->indexSub, &entry->indexAllocSize, &entry->indexInVramPool);
 }
 
 void sector_system_process_deferred_frees(SectorSystem *ss, struct VulkanEngine *eng, int forceAll) {
@@ -764,19 +1076,18 @@ void sector_system_process_deferred_frees(SectorSystem *ss, struct VulkanEngine 
 }
 
 static void cancel_sector_async_state(SectorSystem *ss, MacroSector *sec) {
-    Vertex *pendingStaged = NULL;
+    SectorStagedData *pendingStaged = NULL;
     if (ss->syncInitialized) pthread_mutex_lock(&ss->mutex);
     if (sec->loadState == SECTOR_STATE_QUEUED_ASYNC) {
         sec->asyncGen++;
         sec->loadState = SECTOR_STATE_UNLOADED;
-    } else if (sec->loadState == SECTOR_STATE_READY_CPU || sec->stagedVertices != NULL) {
-        pendingStaged = sec->stagedVertices;
-        sec->stagedVertices = NULL;
-        sec->stagedVertexCount = 0;
+    } else if (sec->loadState == SECTOR_STATE_READY_CPU || sec->staged != NULL) {
+        pendingStaged = sec->staged;
+        sec->staged = NULL;
         sec->loadState = SECTOR_STATE_UNLOADED;
     }
     if (ss->syncInitialized) pthread_mutex_unlock(&ss->mutex);
-    free(pendingStaged);
+    sector_system_free_staged(pendingStaged);
 }
 
 static int sector_has_gpu_handles(const MacroSector *sec) {
@@ -785,6 +1096,7 @@ static int sector_has_gpu_handles(const MacroSector *sec) {
     if (sec->vertexSub.memory != VK_NULL_HANDLE) return 1;
     if (sec->indexBuffer != VK_NULL_HANDLE) return 1;
     if (sec->indexMemory != VK_NULL_HANDLE) return 1;
+    if (sec->indexSub.memory != VK_NULL_HANDLE) return 1;
     return 0;
 }
 
@@ -807,6 +1119,9 @@ static void enqueue_sector_deferred_free(SectorSystem *ss, struct VulkanEngine *
         entry->vertexInVramPool = sec->vertexInVramPool;
         entry->indexBuffer = sec->indexBuffer;
         entry->dedicatedIndexMemory = sec->indexMemory;
+        entry->indexSub = sec->indexSub;
+        entry->indexAllocSize = sec->indexAllocSize;
+        entry->indexInVramPool = sec->indexInVramPool;
         entry->framesRemaining = MAX_FRAMES_IN_FLIGHT + 1;
     }
 }
@@ -878,30 +1193,18 @@ static void* sector_worker_thread(void *arg) {
         char filepath[128];
         memcpy(filepath, sec->filepath, sizeof(filepath));
         filepath[sizeof(filepath) - 1] = '\0';
-        uint32_t expectedVcount = sec->vertexCount;
         uint32_t token = sec->asyncGen;
         pthread_mutex_unlock(&ss->mutex);
 
-        /* Lectura GLB e interleaving fuera del hilo principal */
-        uint32_t actualVcount = expectedVcount;
-        uint8_t *rawBuf = read_sector_glb_attributes(filepath, expectedVcount, &actualVcount);
-        Vertex *staged = NULL;
-        if (rawBuf && actualVcount > 0) {
-            staged = (Vertex *)malloc((size_t)actualVcount * sizeof(Vertex));
-            if (staged) {
-                interleave_sector_vertices(staged, rawBuf, actualVcount);
-            }
-        }
-        free(rawBuf);
+        SectorStagedData *staged = sector_system_read_glb(filepath);
 
         pthread_mutex_lock(&ss->mutex);
         int stillValid = (!ss->shutdownWorker &&
                           sec->loadState == SECTOR_STATE_QUEUED_ASYNC &&
                           sec->asyncGen == token);
         if (stillValid && staged) {
-            free(sec->stagedVertices);
-            sec->stagedVertices = staged;
-            sec->stagedVertexCount = actualVcount;
+            sector_system_free_staged(sec->staged);
+            sec->staged = staged;
             sec->loadState = SECTOR_STATE_READY_CPU;
             staged = NULL;
         } else if (stillValid) {
@@ -909,7 +1212,7 @@ static void* sector_worker_thread(void *arg) {
         }
         pthread_mutex_unlock(&ss->mutex);
 
-        free(staged);
+        sector_system_free_staged(staged);
     }
     return NULL;
 }
@@ -962,22 +1265,20 @@ static void process_ready_cpu_sectors(SectorSystem *ss, struct VulkanEngine *eng
             pthread_mutex_unlock(&ss->mutex);
             continue;
         }
-        Vertex *staged = sec->stagedVertices;
-        uint32_t vcount = sec->stagedVertexCount;
-        sec->stagedVertices = NULL;
-        sec->stagedVertexCount = 0;
+        SectorStagedData *staged = sec->staged;
+        sec->staged = NULL;
         sec->loadState = SECTOR_STATE_UNLOADED;
         pthread_mutex_unlock(&ss->mutex);
 
-        if (inRange && staged && vcount > 0) {
-            if (upload_sector_to_gpu_buffer(ss, eng, sec, staged, NULL, vcount)) {
+        if (inRange && staged) {
+            if (upload_sector_to_gpu(ss, eng, sec, staged)) {
                 pthread_mutex_lock(&ss->mutex);
                 sec->loadState = SECTOR_STATE_LOADED_GPU;
                 pthread_mutex_unlock(&ss->mutex);
                 uploadedThisFrame++;
             }
         }
-        free(staged);
+        sector_system_free_staged(staged);
     }
 }
 
@@ -1053,7 +1354,6 @@ void sector_system_update(SectorSystem *ss, struct VulkanEngine *eng, float camX
     ss->lastCamZ = camZ;
     pthread_mutex_unlock(&ss->mutex);
 
-    /* Distancia con histeresis para evitar oscilación de carga/descarga */
     float unloadRadius = loadRadius + 400.0f;
 
     if (ss->workerRunning || ss->activeLoadedSectors > 0) {
@@ -1081,9 +1381,8 @@ void sector_system_destroy(SectorSystem *ss, struct VulkanEngine *eng) {
     int count = (ss->sectorCount > MAX_MACRO_SECTORS) ? MAX_MACRO_SECTORS : ss->sectorCount;
     for (int i = 0; i < count; i++) {
         MacroSector *sec = &ss->sectors[i];
-        free(sec->stagedVertices);
-        sec->stagedVertices = NULL;
-        sec->stagedVertexCount = 0;
+        sector_system_free_staged(sec->staged);
+        sec->staged = NULL;
         if (sec->isLoaded && eng) {
             sector_system_unload_gpu(ss, eng, i);
         } else {

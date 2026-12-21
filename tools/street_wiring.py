@@ -6,22 +6,27 @@ aisladores, transformadores y cableado aéreo con catenaria parabólica 3D
 para los corredores Rolcar en StreetVulkan.
 
 Formato de vértice compatible con FastMeshBuilder:
-    (pos, norm, uv, color, emission)
-donde color = (r, g, b, MAT_ID) con MAT_ID = 1.14 (concreto/sólido procedural).
+    (pos, norm, uv, (r, g, b, 1.0), emission, mat_id)
+donde mat_id = MatId.STUCCO (concreto/sólido procedural).
 """
 import json
 import math
 import os
 from typing import Dict, List, Optional, Tuple
 
-MAT_SOLID = 1.14
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
 
-COL_CONCRETE    = (0.64, 0.63, 0.60, MAT_SOLID)
-COL_STEEL       = (0.42, 0.45, 0.48, MAT_SOLID)
-COL_PORCELAIN   = (0.36, 0.21, 0.15, MAT_SOLID)
-COL_TRANSFORMER = (0.50, 0.53, 0.56, MAT_SOLID)
-COL_CABLE_PWR   = (0.10, 0.10, 0.11, MAT_SOLID)
-COL_CABLE_TEL   = (0.06, 0.06, 0.07, MAT_SOLID)
+MAT_SOLID = int(MatId.STUCCO)
+
+COL_CONCRETE    = (0.64, 0.63, 0.60, 1.0)
+COL_STEEL       = (0.42, 0.45, 0.48, 1.0)
+COL_PORCELAIN   = (0.36, 0.21, 0.15, 1.0)
+COL_TRANSFORMER = (0.50, 0.53, 0.56, 1.0)
+COL_CABLE_PWR   = (0.10, 0.10, 0.11, 1.0)
+COL_CABLE_TEL   = (0.06, 0.06, 0.07, 1.0)
 
 POLE_HEIGHT       = 9.5
 CROSSARM_Y_OFFSET = 8.6
@@ -46,19 +51,19 @@ def _cross(a: Tuple[float, float, float], b: Tuple[float, float, float]) -> Tupl
     )
 
 
-def _emit_tri(verts: list, p0, p1, p2, norm, col, emission: float = 0.0) -> None:
-    verts.append((p0, norm, (0.0, 0.0), col, emission))
-    verts.append((p1, norm, (1.0, 0.0), col, emission))
-    verts.append((p2, norm, (0.5, 1.0), col, emission))
+def _emit_tri(verts: list, p0, p1, p2, norm, col, emission: float = 0.0, mat_id: int = MAT_SOLID) -> None:
+    verts.append((p0, norm, (0.0, 0.0), col, emission, mat_id))
+    verts.append((p1, norm, (1.0, 0.0), col, emission, mat_id))
+    verts.append((p2, norm, (0.5, 1.0), col, emission, mat_id))
 
 
-def _emit_quad(verts: list, p0, p1, p2, p3, norm, col, emission: float = 0.0) -> None:
-    verts.append((p0, norm, (0.0, 0.0), col, emission))
-    verts.append((p1, norm, (1.0, 0.0), col, emission))
-    verts.append((p2, norm, (1.0, 1.0), col, emission))
-    verts.append((p0, norm, (0.0, 0.0), col, emission))
-    verts.append((p2, norm, (1.0, 1.0), col, emission))
-    verts.append((p3, norm, (0.0, 1.0), col, emission))
+def _emit_quad(verts: list, p0, p1, p2, p3, norm, col, emission: float = 0.0, mat_id: int = MAT_SOLID) -> None:
+    verts.append((p0, norm, (0.0, 0.0), col, emission, mat_id))
+    verts.append((p1, norm, (1.0, 0.0), col, emission, mat_id))
+    verts.append((p2, norm, (1.0, 1.0), col, emission, mat_id))
+    verts.append((p0, norm, (0.0, 0.0), col, emission, mat_id))
+    verts.append((p2, norm, (1.0, 1.0), col, emission, mat_id))
+    verts.append((p3, norm, (0.0, 1.0), col, emission, mat_id))
 
 
 def _emit_tapered_cylinder(

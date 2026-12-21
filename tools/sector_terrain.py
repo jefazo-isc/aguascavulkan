@@ -12,13 +12,18 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from bridge_generator import make_underground_pass_3d
 from geo_dem import MeshElevationGrid, geo_to_meters
+try:
+    from material_ids import MatId
+except ImportError:
+    from tools.material_ids import MatId
 
 VertexTuple = Tuple[
     Tuple[float, float, float],  # position: (x, y, z)
     Tuple[float, float, float],  # normal: (nx, ny, nz)
     Tuple[float, float],         # uv: (u, v)
-    Tuple[float, float, float, float],  # color: (r, g, b, a)
-    float                        # emission: em
+    Tuple[float, float, float, float],  # color: (r, g, b, 1.0)
+    float,                       # emission: em
+    int,                         # mat_id: MatId
 ]
 
 
@@ -421,7 +426,8 @@ def generate_terrain_mesh(
             u = (px - ux0) / u_range
             grid_pts.append((px, py, pz, u, v))
 
-    terrain_col = (1.0, 1.0, 1.0, 0.0)
+    terrain_col = (1.0, 1.0, 1.0, 1.0)
+    terrain_mat = int(MatId.TERRAIN)
     skipped_subquads = 0
     N_SUB = 32
     vertices: List[VertexTuple] = []
@@ -470,12 +476,12 @@ def generate_terrain_mesh(
                 # Compute per-face normals from actual triangle geometry
                 n_a = _face_normal(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2])
                 n_b = _face_normal(p1[0], p1[1], p1[2], p3[0], p3[1], p3[2], p2[0], p2[1], p2[2])
-                vertices.append(((p0[0], p0[1], p0[2]), n_a, (p0[3], p0[4]), terrain_col, 0.0))
-                vertices.append(((p1[0], p1[1], p1[2]), n_a, (p1[3], p1[4]), terrain_col, 0.0))
-                vertices.append(((p2[0], p2[1], p2[2]), n_a, (p2[3], p2[4]), terrain_col, 0.0))
-                vertices.append(((p1[0], p1[1], p1[2]), n_b, (p1[3], p1[4]), terrain_col, 0.0))
-                vertices.append(((p3[0], p3[1], p3[2]), n_b, (p3[3], p3[4]), terrain_col, 0.0))
-                vertices.append(((p2[0], p2[1], p2[2]), n_b, (p2[3], p2[4]), terrain_col, 0.0))
+                vertices.append(((p0[0], p0[1], p0[2]), n_a, (p0[3], p0[4]), terrain_col, 0.0, terrain_mat))
+                vertices.append(((p1[0], p1[1], p1[2]), n_a, (p1[3], p1[4]), terrain_col, 0.0, terrain_mat))
+                vertices.append(((p2[0], p2[1], p2[2]), n_a, (p2[3], p2[4]), terrain_col, 0.0, terrain_mat))
+                vertices.append(((p1[0], p1[1], p1[2]), n_b, (p1[3], p1[4]), terrain_col, 0.0, terrain_mat))
+                vertices.append(((p3[0], p3[1], p3[2]), n_b, (p3[3], p3[4]), terrain_col, 0.0, terrain_mat))
+                vertices.append(((p2[0], p2[1], p2[2]), n_b, (p2[3], p2[4]), terrain_col, 0.0, terrain_mat))
             else:
                 sub_dx = (p1[0] - p0[0]) / N_SUB
                 sub_dz = (p2[2] - p0[2]) / N_SUB
@@ -518,12 +524,12 @@ def generate_terrain_mesh(
 
                         sn_a = _face_normal(spx0, spy0, spz0, spx1, spy1, spz0, spx0, spy2, spz1)
                         sn_b = _face_normal(spx1, spy1, spz0, spx1, spy3, spz1, spx0, spy2, spz1)
-                        vertices.append(((spx0, spy0, spz0), sn_a, (su0, sv0), terrain_col, 0.0))
-                        vertices.append(((spx1, spy1, spz0), sn_a, (su1, sv0), terrain_col, 0.0))
-                        vertices.append(((spx0, spy2, spz1), sn_a, (su0, sv1), terrain_col, 0.0))
-                        vertices.append(((spx1, spy1, spz0), sn_b, (su1, sv0), terrain_col, 0.0))
-                        vertices.append(((spx1, spy3, spz1), sn_b, (su1, sv1), terrain_col, 0.0))
-                        vertices.append(((spx0, spy2, spz1), sn_b, (su0, sv1), terrain_col, 0.0))
+                        vertices.append(((spx0, spy0, spz0), sn_a, (su0, sv0), terrain_col, 0.0, terrain_mat))
+                        vertices.append(((spx1, spy1, spz0), sn_a, (su1, sv0), terrain_col, 0.0, terrain_mat))
+                        vertices.append(((spx0, spy2, spz1), sn_a, (su0, sv1), terrain_col, 0.0, terrain_mat))
+                        vertices.append(((spx1, spy1, spz0), sn_b, (su1, sv0), terrain_col, 0.0, terrain_mat))
+                        vertices.append(((spx1, spy3, spz1), sn_b, (su1, sv1), terrain_col, 0.0, terrain_mat))
+                        vertices.append(((spx0, spy2, spz1), sn_b, (su0, sv1), terrain_col, 0.0, terrain_mat))
 
     # ── Faldón Perimetral Antifisuras (Downward Perimeter Skirt) ──
     # Extiende paredes verticales hacia abajo (Y - 15m) en los 4 bordes para
@@ -566,12 +572,12 @@ def generate_terrain_mesh(
                     for px_t, pz_t in ((mx, mz), (sx0, sz0), (sx1, sz1))
                 ):
                     continue
-            vertices.append(((sx0, sy0, sz0), norm_edge, (su0, sv0), terrain_col, 0.0))
-            vertices.append(((sx1, sy1, sz1), norm_edge, (su1, sv1), terrain_col, 0.0))
-            vertices.append(((sx0, sy0 - SKIRT_DEPTH, sz0), norm_edge, (su0, sv0), terrain_col, 0.0))
-            vertices.append(((sx1, sy1, sz1), norm_edge, (su1, sv1), terrain_col, 0.0))
-            vertices.append(((sx1, sy1 - SKIRT_DEPTH, sz1), norm_edge, (su1, sv1), terrain_col, 0.0))
-            vertices.append(((sx0, sy0 - SKIRT_DEPTH, sz0), norm_edge, (su0, sv0), terrain_col, 0.0))
+            vertices.append(((sx0, sy0, sz0), norm_edge, (su0, sv0), terrain_col, 0.0, terrain_mat))
+            vertices.append(((sx1, sy1, sz1), norm_edge, (su1, sv1), terrain_col, 0.0, terrain_mat))
+            vertices.append(((sx0, sy0 - SKIRT_DEPTH, sz0), norm_edge, (su0, sv0), terrain_col, 0.0, terrain_mat))
+            vertices.append(((sx1, sy1, sz1), norm_edge, (su1, sv1), terrain_col, 0.0, terrain_mat))
+            vertices.append(((sx1, sy1 - SKIRT_DEPTH, sz1), norm_edge, (su1, sv1), terrain_col, 0.0, terrain_mat))
+            vertices.append(((sx0, sy0 - SKIRT_DEPTH, sz0), norm_edge, (su0, sv0), terrain_col, 0.0, terrain_mat))
 
     # 1. Borde Norte (r = 0, z = z0)
     norm_north = (0.0, 0.0, -1.0)
@@ -647,14 +653,15 @@ def generate_riverbeds_mesh(
                 uv_r2 = (u_b + u_sp, v_b)
                 uv_r3 = (u_b, v_b)
                 bed_col = (1.0, 1.0, 1.0, 1.0)
+                bed_mat = int(MatId.ATLAS)
                 norm_r = (0.0, 1.0, 0.0)
 
-                vertices.append((rq0, norm_r, uv_r0, bed_col, 0.0))
-                vertices.append((rq1, norm_r, uv_r1, bed_col, 0.0))
-                vertices.append((rq2, norm_r, uv_r2, bed_col, 0.0))
-                vertices.append((rq0, norm_r, uv_r0, bed_col, 0.0))
-                vertices.append((rq2, norm_r, uv_r2, bed_col, 0.0))
-                vertices.append((rq3, norm_r, uv_r3, bed_col, 0.0))
+                vertices.append((rq0, norm_r, uv_r0, bed_col, 0.0, bed_mat))
+                vertices.append((rq1, norm_r, uv_r1, bed_col, 0.0, bed_mat))
+                vertices.append((rq2, norm_r, uv_r2, bed_col, 0.0, bed_mat))
+                vertices.append((rq0, norm_r, uv_r0, bed_col, 0.0, bed_mat))
+                vertices.append((rq2, norm_r, uv_r2, bed_col, 0.0, bed_mat))
+                vertices.append((rq3, norm_r, uv_r3, bed_col, 0.0, bed_mat))
 
     return vertices
 

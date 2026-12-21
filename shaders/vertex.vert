@@ -1,16 +1,20 @@
 #version 450
 
-// Binding 0: atributos per-vertex
-layout(location=0) in vec3 inPosition;
-layout(location=1) in vec3 inNormal;
-layout(location=2) in vec2 inTexCoord;
-layout(location=3) in vec4 inColor;
-layout(location=4) in float inEmission;
+// Enum semántico MatId (espejo de include/material_ids.h y tools/material_ids.py)
+const uint MAT_CAR = 10u;
 
-// Binding 1: datos per-instance  (mat4 model 64B + tint 16B + brake 4B + pad 12B = 96B)
-layout(location=5) in mat4 inInstanceModel;   // ocupa locations 5,6,7,8
-layout(location=9) in vec4 inInstanceTint;
-layout(location=10) in float inInstanceBrake;
+// Binding 0: atributos per-vertex (32 B exactos)
+layout(location=0) in vec3 inPosition;
+layout(location=1) in vec3 inNormal;     // R8G8B8A8_SNORM (.xyz)
+layout(location=2) in vec2 inTexCoord;   // R16G16_UNORM
+layout(location=3) in vec4 inColor;      // R8G8B8A8_UNORM (RGBA real)
+layout(location=4) in float inEmission;  // R32_SFLOAT
+layout(location=5) in uint inMatId;      // R8_UINT
+
+// Binding 1: datos per-instance (mat4 model 64B + tint 16B + brake 4B + pad 12B = 96B)
+layout(location=6) in mat4 inInstanceModel;   // ocupa locations 6,7,8,9
+layout(location=10) in vec4 inInstanceTint;
+layout(location=11) in float inInstanceBrake;
 
 layout(push_constant) uniform PushConstants {
     mat4 mvp;
@@ -22,22 +26,24 @@ layout(location=1) out vec4 fragColor;
 layout(location=2) out float fragEmission;
 layout(location=3) out vec3 fragNormal;
 layout(location=4) out vec3 fragWorldPos;
+layout(location=5) flat out uint fragMatId;
 
 void main(){
-    // Si inInstanceModel[3][3] == 1.0 es identidad → geometría estática → usamos pc.model
-    // Para coches la matrix es el transform real → distinta de identidad en traslación
-    // Técnica: tint.a == 0.0 marca geometría estática (tint sin uso real se pone a 0)
+    // tint.a == 0.0 marca geometría estática (dummy buffer en binding 1)
     mat4 worldMat;
     vec4 finalColor;
     float finalEmission = inEmission;
+    uint finalMatId;
 
     if (inInstanceTint.a < 0.5) {
-        // Geometría estática: usar pc.model (identidad), tint ignorado
-        worldMat = mat4(1.0); // identidad - posiciones ya en world space
+        // Geometría estática: posiciones ya en espacio mundo
+        worldMat = mat4(1.0);
         finalColor = inColor;
+        finalMatId = inMatId;
     } else {
-        // Coche instanciado: aplicar transform del coche
+        // Coche instanciado: aplicar transform del coche y asignar MAT_CAR explícito
         worldMat = inInstanceModel;
+        finalMatId = MAT_CAR;
 
         // Modulación selectiva de color:
         // Mantener ruedas negras, parachoques oscuros, faros y cristales intactos; teñir solo la chapa
@@ -53,8 +59,7 @@ void main(){
             carCol = inColor.rgb * inInstanceTint.rgb * 1.30;
         }
 
-        // 🚨 CLAVE: Marcamos finalColor.a = 2.0 para identificar INEQUÍVOCAMENTE al coche
-        finalColor = vec4(carCol, 2.0);
+        finalColor = vec4(carCol, inColor.a);
 
         // Luz de frenos: si brake>0.5 y pixel es taillight (rojo, emission>0.4) aumentar emisión
         if (inInstanceBrake > 0.5 && inEmission > 0.4 && inColor.r > 0.6 && inColor.g < 0.25) {
@@ -65,8 +70,11 @@ void main(){
     vec4 worldPos = worldMat * vec4(inPosition, 1.0);
     gl_Position = pc.mvp * worldPos;
     fragWorldPos = worldPos.xyz;
-    fragNormal = normalize(mat3(worldMat) * inNormal);
+    vec3 rawNormal = mat3(worldMat) * inNormal;
+    float nLen = length(rawNormal);
+    fragNormal = (nLen > 1e-5) ? (rawNormal / nLen) : vec3(0.0, 1.0, 0.0);
     fragTexCoord = inTexCoord;
     fragColor = finalColor;
     fragEmission = finalEmission;
+    fragMatId = finalMatId;
 }

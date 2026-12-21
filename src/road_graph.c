@@ -281,14 +281,14 @@ Mesh* road_graph_build_debug_mesh(const RoadGraph* graph) {
             float dx_c = p2x - nx * line_hw, dy_c = p2y, dz_c = p2z - nz * line_hw;
 
             // Triángulo 1: A, B, C
-            verts[v_idx++] = (Vertex){ax, ay, az, 0, 1, 0, 0, 0, r, g, b, a, em};
-            verts[v_idx++] = (Vertex){bx, by, bz, 0, 1, 0, 0, 0, r, g, b, a, em};
-            verts[v_idx++] = (Vertex){cx, cy, cz, 0, 1, 0, 0, 0, r, g, b, a, em};
+            verts[v_idx++] = vertex_make(ax, ay, az, 0, 1, 0, 0, 0, r, g, b, a, em, MAT_SOLID);
+            verts[v_idx++] = vertex_make(bx, by, bz, 0, 1, 0, 0, 0, r, g, b, a, em, MAT_SOLID);
+            verts[v_idx++] = vertex_make(cx, cy, cz, 0, 1, 0, 0, 0, r, g, b, a, em, MAT_SOLID);
 
             // Triángulo 2: A, C, D
-            verts[v_idx++] = (Vertex){ax, ay, az, 0, 1, 0, 0, 0, r, g, b, a, em};
-            verts[v_idx++] = (Vertex){cx, cy, cz, 0, 1, 0, 0, 0, r, g, b, a, em};
-            verts[v_idx++] = (Vertex){dx_c, dy_c, dz_c, 0, 1, 0, 0, 0, r, g, b, a, em};
+            verts[v_idx++] = vertex_make(ax, ay, az, 0, 1, 0, 0, 0, r, g, b, a, em, MAT_SOLID);
+            verts[v_idx++] = vertex_make(cx, cy, cz, 0, 1, 0, 0, 0, r, g, b, a, em, MAT_SOLID);
+            verts[v_idx++] = vertex_make(dx_c, dy_c, dz_c, 0, 1, 0, 0, 0, r, g, b, a, em, MAT_SOLID);
         }
     }
 
@@ -312,13 +312,13 @@ Mesh* road_graph_build_debug_mesh(const RoadGraph* graph) {
         float z0 = nz_pos - half_b, z1 = nz_pos + half_b;
 
         // Cara superior (+Y)
-        verts[v_idx++] = (Vertex){x0, y1, z1, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem};
-        verts[v_idx++] = (Vertex){x1, y1, z1, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem};
-        verts[v_idx++] = (Vertex){x1, y1, z0, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem};
+        verts[v_idx++] = vertex_make(x0, y1, z1, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem, MAT_SOLID);
+        verts[v_idx++] = vertex_make(x1, y1, z1, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem, MAT_SOLID);
+        verts[v_idx++] = vertex_make(x1, y1, z0, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem, MAT_SOLID);
 
-        verts[v_idx++] = (Vertex){x0, y1, z1, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem};
-        verts[v_idx++] = (Vertex){x1, y1, z0, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem};
-        verts[v_idx++] = (Vertex){x0, y1, z0, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem};
+        verts[v_idx++] = vertex_make(x0, y1, z1, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem, MAT_SOLID);
+        verts[v_idx++] = vertex_make(x1, y1, z0, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem, MAT_SOLID);
+        verts[v_idx++] = vertex_make(x0, y1, z0, 0, 1, 0, 0, 0, sr, sg, sb, sa, sem, MAT_SOLID);
     }
 
     Mesh* mesh = (Mesh*)calloc(1, sizeof(Mesh));

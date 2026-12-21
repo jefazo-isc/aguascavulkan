@@ -16,6 +16,10 @@
 #include "sector_system.h"
 #include "car_system.h"
 #include "terrain_dem_data.h"
+#include "material_ids.h"
+#include "vertex_format.h"
+#include "debug_overlay.h"
+#include "vulkan_gltf.h"
 
 static int g_tests_run = 0;
 static int g_tests_failed = 0;
@@ -845,6 +849,287 @@ static void test_logger_system(void) {
     }
 }
 
+static int write_synthetic_glb(const char *path, const char *jsonStr,
+                               const uint8_t *binData, size_t binLen) {
+    size_t jsonLen = strlen(jsonStr);
+    size_t jsonPad = (4 - (jsonLen % 4)) % 4;
+    size_t binPad = (4 - (binLen % 4)) % 4;
+    uint32_t jChunkLen = (uint32_t)(jsonLen + jsonPad);
+    uint32_t bChunkLen = (uint32_t)(binLen + binPad);
+    uint32_t totalLen = 12 + 8 + jChunkLen + 8 + bChunkLen;
+
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    uint32_t hdr[3] = { 0x46546C67u, 2u, totalLen };
+    uint32_t c0[2] = { jChunkLen, 0x4E4F534Au };
+    uint32_t c1[2] = { bChunkLen, 0x004E4942u };
+    int ok = 1;
+    ok &= (fwrite(hdr, 4, 3, f) == 3);
+    ok &= (fwrite(c0, 4, 2, f) == 2);
+    ok &= (fwrite(jsonStr, 1, jsonLen, f) == jsonLen);
+    for (size_t i = 0; i < jsonPad; i++) ok &= (fputc(' ', f) == ' ');
+    ok &= (fwrite(c1, 4, 2, f) == 2);
+    if (binLen > 0) ok &= (fwrite(binData, 1, binLen, f) == binLen);
+    for (size_t i = 0; i < binPad; i++) ok &= (fputc(0, f) == 0);
+    fclose(f);
+    return ok;
+}
+
+static void test_vertex_format_v2(void) {
+    ASSERT_TRUE(sizeof(Vertex) == 32, "Vertex size is exactly 32 bytes");
+    ASSERT_TRUE(offsetof(Vertex, x) == 0, "Vertex.x offset 0");
+    ASSERT_TRUE(offsetof(Vertex, nx) == 12, "Vertex.nx offset 12");
+    ASSERT_TRUE(offsetof(Vertex, u) == 16, "Vertex.u offset 16");
+    ASSERT_TRUE(offsetof(Vertex, r) == 20, "Vertex.r offset 20");
+    ASSERT_TRUE(offsetof(Vertex, emission) == 24, "Vertex.emission offset 24");
+    ASSERT_TRUE(offsetof(Vertex, matId) == 28, "Vertex.matId offset 28");
+
+    ASSERT_TRUE(MAT_TERRAIN == 0 && MAT_ROOF == 1 && MAT_SHADOW == 2 &&
+                MAT_TREE_TRUNK == 3 && MAT_TREE_FOLIAGE == 4 && MAT_STREET == 5 &&
+                MAT_ATLAS == 6 && MAT_STUCCO == 7 && MAT_METAL_CURTAIN == 8 &&
+                MAT_PHOTO == 9 && MAT_CAR == 10 && MAT_HUD == 11 &&
+                MAT_SOLID == 12 && MAT_ID_COUNT == 13,
+                "MatId enum values match specification");
+
+    VkVertexInputBindingDescription bd = vertex_get_binding_description();
+    ASSERT_TRUE(bd.binding == 0 && bd.stride == 32, "Binding 0 stride == 32");
+
+    VkVertexInputAttributeDescription attrs[6];
+    vertex_get_attribute_descriptions(attrs);
+    ASSERT_TRUE(attrs[0].location == 0 && attrs[0].format == VK_FORMAT_R32G32B32_SFLOAT, "loc 0 POS");
+    ASSERT_TRUE(attrs[1].location == 1 && attrs[1].format == VK_FORMAT_R8G8B8A8_SNORM, "loc 1 NORM");
+    ASSERT_TRUE(attrs[2].location == 2 && attrs[2].format == VK_FORMAT_R16G16_UNORM, "loc 2 UV");
+    ASSERT_TRUE(attrs[3].location == 3 && attrs[3].format == VK_FORMAT_R8G8B8A8_UNORM, "loc 3 COLOR");
+    ASSERT_TRUE(attrs[4].location == 4 && attrs[4].format == VK_FORMAT_R32_SFLOAT, "loc 4 EMISSION");
+    ASSERT_TRUE(attrs[5].location == 5 && attrs[5].format == VK_FORMAT_R8_UINT, "loc 5 MAT_ID");
+
+    Vertex v = vertex_make(1.0f, 2.0f, 3.0f, 0.0f, 0.0f, 0.0f,
+                           1.5f, -0.5f, 1.0f, 0.5f, 0.0f, 0.5f, 6.0f, MAT_HUD);
+    ASSERT_TRUE(v.nx == 0 && v.ny == 127 && v.nz == 0 && v.n_pad == 0,
+                "Zero normal defaults safely to (0, +1, 0)");
+    ASSERT_TRUE(v.u == 65535 && v.v == 0, "UV clamps to [0, 65535]");
+    ASSERT_TRUE(v.r == 255 && v.g == 128 && v.b == 0 && v.a == 128, "Color packs as unorm8x4");
+    ASSERT_NEAR(v.emission, 6.0f, 1e-6f, "Emission stored losslessly as float32");
+    ASSERT_TRUE(v.matId == MAT_HUD, "matId stored explicitly");
+
+    DebugOverlay *ov = calloc(1, sizeof(DebugOverlay));
+    ASSERT_TRUE(ov != NULL, "Allocated DebugOverlay");
+    if (ov) {
+        debug_overlay_begin(ov, 1280.0f, 720.0f);
+        debug_overlay_add_rect(ov, 10.0f, 10.0f, 100.0f, 20.0f, 0.1f, 0.2f, 0.3f);
+        ASSERT_TRUE(ov->vertCount == 6, "debug_overlay_add_rect emits 6 verts");
+        ASSERT_TRUE(ov->verts[0].matId == MAT_HUD && ov->verts[0].emission == 0.0f &&
+                    ov->verts[0].a > 200 && ov->verts[0].a < 255,
+                    "HUD rect uses MAT_HUD, emission=0, real alpha");
+        free(ov);
+    }
+
+    /* Verificar obj_load con # mat_id explícito y sin hack legacy d=1.3 */
+    const char *objPath = "build/test_photo_v2.obj";
+    const char *mtlPath = "build/test_photo_v2.mtl";
+    FILE *mf = fopen(mtlPath, "w");
+    FILE *of = fopen(objPath, "w");
+    if (mf && of) {
+        fprintf(mf, "newmtl photo_mat\nKd 1 1 1\nd 1.0\n# mat_id 9\nmap_Kd foo.jpg\n"
+                    "newmtl legacy_mat\nKd 1 1 1\nd 1.3\n");
+        fclose(mf);
+        fprintf(of, "mtllib test_photo_v2.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                    "usemtl photo_mat\nf 1 2 3\nusemtl legacy_mat\nf 1 2 3\n");
+        fclose(of);
+        Mesh *m = obj_load(objPath);
+        ASSERT_TRUE(m != NULL && m->vertexCount == 6, "obj_load reads explicit mat_id test OBJ");
+        if (m) {
+            ASSERT_TRUE(m->vertices[0].matId == MAT_PHOTO && m->vertices[0].a == 255,
+                        "obj_load parses # mat_id 9 as MAT_PHOTO with alpha=1.0");
+            ASSERT_TRUE(m->vertices[3].matId == MAT_SOLID && m->vertices[3].a == 255,
+                        "obj_load ignores legacy d=1.3 matID hack and clamps alpha to 1.0");
+            obj_free(m);
+        }
+    } else {
+        if (mf) fclose(mf);
+        if (of) fclose(of);
+    }
+    remove(objPath);
+    remove(mtlPath);
+}
+
+static void test_sector_glb_v2_and_legacy_rejection(void) {
+    /* 1. Sector real v2 (sector_0_0.glb) */
+    SectorStagedData *s00 = sector_system_read_glb("models/sectors/sector_0_0.glb");
+    ASSERT_TRUE(s00 != NULL, "sector_system_read_glb loads v2 models/sectors/sector_0_0.glb");
+    if (s00) {
+        ASSERT_TRUE(s00->vertexCount > 0 && s00->indexCount > 0 && s00->chunkCount > 0,
+                    "sector_0_0.glb has vertices, indices, and chunk primitives");
+        int chunks_ok = 1;
+        for (int i = 0; i < s00->chunkCount; i++) {
+            const Chunk *c = &s00->chunks[i];
+            if (c->count == 0 || (c->count % 3) != 0 ||
+                !isfinite(c->aabb.min_x) || c->aabb.min_x > c->aabb.max_x ||
+                c->aabb.min_y > c->aabb.max_y || c->aabb.min_z > c->aabb.max_z) {
+                chunks_ok = 0;
+            }
+            if (c->indexIs32Bit && (c->indexByteOffset % 4) != 0) {
+                chunks_ok = 0;
+            }
+        }
+        ASSERT_TRUE(chunks_ok == 1, "All sector_0_0 chunks have valid AABBs and aligned offsets");
+        int mats_ok = 1;
+        for (uint32_t i = 0; i < s00->vertexCount; i++) {
+            if (s00->vertices[i].matId >= MAT_ID_COUNT) {
+                mats_ok = 0;
+                break;
+            }
+        }
+        ASSERT_TRUE(mats_ok == 1, "All sector_0_0 vertices have valid MatId < MAT_ID_COUNT");
+        sector_system_free_staged(s00);
+    }
+
+    /* 2. Coche real v2 (models/cars/car_sedan.glb) via gltf_load */
+    Mesh *car = gltf_load("models/cars/car_sedan.glb");
+    ASSERT_TRUE(car != NULL && car->vertexCount > 0 && car->indexCount > 0,
+                "gltf_load loads quantized models/cars/car_sedan.glb");
+    if (car) {
+        int car_mats_ok = 1;
+        for (size_t i = 0; i < car->vertexCount; i++) {
+            if (car->vertices[i].matId != MAT_CAR || car->vertices[i].a != 255) {
+                car_mats_ok = 0;
+                break;
+            }
+        }
+        ASSERT_TRUE(car_mats_ok == 1, "car_sedan.glb vertices carry MAT_CAR and alpha=1.0");
+        obj_free(car);
+    }
+
+    /* 3. Rechazo explícito de GLB legacy v1 (sin KHR_mesh_quantization) */
+    const char *legacyPath = "build/test_legacy_v1.glb";
+    const char *legacyJson =
+        "{\"asset\":{\"version\":\"2.0\"},\"meshes\":[{\"primitives\":[{\"attributes\":"
+        "{\"POSITION\":0},\"indices\":1,\"mode\":4}]}],"
+        "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+        "\"min\":[0,0,0],\"max\":[1,1,0]},"
+        "{\"bufferView\":1,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}],"
+        "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},"
+        "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":6}],"
+        "\"buffers\":[{\"byteLength\":44}]}";
+    uint8_t legacyBin[44];
+    memset(legacyBin, 0, sizeof(legacyBin));
+    ASSERT_TRUE(write_synthetic_glb(legacyPath, legacyJson, legacyBin, sizeof(legacyBin)) == 1,
+                "Wrote synthetic legacy v1 GLB");
+    ASSERT_TRUE(sector_system_read_glb(legacyPath) == NULL,
+                "sector_system_read_glb rejects legacy v1 GLB without KHR_mesh_quantization");
+    remove(legacyPath);
+
+    /* 4. GLB mixto v2: chunk 0 (uint16, 3 índices = 6 B) + chunk 1 (uint32, 65538 verts) */
+    const char *mixedPath = "build/test_mixed_u16_u32.glb";
+    const uint32_t v1Count = 65538u;
+    const size_t pos0Off = 0, nrm0Off = 36, uv0Off = 48, col0Off = 60, em0Off = 72, mat0Off = 84, idx0Off = 88;
+    const size_t p1Base = 96;
+    const size_t pos1Len = (size_t)v1Count * 12;
+    const size_t nrm1Len = (((size_t)v1Count * 3) + 3) & ~(size_t)3;
+    const size_t uv1Len = (size_t)v1Count * 4;
+    const size_t col1Len = (size_t)v1Count * 4;
+    const size_t em1Len = (size_t)v1Count * 4;
+    const size_t mat1Len = ((size_t)v1Count + 3) & ~(size_t)3;
+    const size_t idx1Len = (size_t)v1Count * 4;
+    const size_t pos1Off = p1Base;
+    const size_t nrm1Off = pos1Off + pos1Len;
+    const size_t uv1Off = nrm1Off + nrm1Len;
+    const size_t col1Off = uv1Off + uv1Len;
+    const size_t em1Off = col1Off + col1Len;
+    const size_t mat1Off = em1Off + em1Len;
+    const size_t idx1Off = mat1Off + mat1Len;
+    const size_t totalBin = idx1Off + idx1Len;
+
+    uint8_t *mBin = calloc(1, totalBin);
+    ASSERT_TRUE(mBin != NULL, "Allocated mixed GLB binary buffer");
+    if (mBin) {
+        uint16_t i0[3] = {0, 1, 2};
+        memcpy(mBin + idx0Off, i0, sizeof(i0));
+        memset(mBin + mat0Off, MAT_STREET, 3);
+        memset(mBin + mat1Off, MAT_TERRAIN, v1Count);
+        uint32_t *i1 = (uint32_t *)(mBin + idx1Off);
+        for (uint32_t k = 0; k < v1Count; k++) i1[k] = k;
+
+        char mJson[4096];
+        int jn = snprintf(mJson, sizeof(mJson),
+            "{\"asset\":{\"version\":\"2.0\"},"
+            "\"extensionsUsed\":[\"KHR_mesh_quantization\"],"
+            "\"extensionsRequired\":[\"KHR_mesh_quantization\"],"
+            "\"meshes\":[{\"primitives\":["
+            "{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2,\"COLOR_0\":3,\"_EMISSION\":4,\"_MAT_ID\":5},"
+            "\"indices\":6,\"mode\":4,\"extras\":{\"cx\":1,\"cz\":-2}},"
+            "{\"attributes\":{\"POSITION\":7,\"NORMAL\":8,\"TEXCOORD_0\":9,\"COLOR_0\":10,\"_EMISSION\":11,\"_MAT_ID\":12},"
+            "\"indices\":13,\"mode\":4,\"extras\":{\"cx\":2,\"cz\":-2}}"
+            "]}],"
+            "\"accessors\":["
+            "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,0,0]},"
+            "{\"bufferView\":1,\"componentType\":5120,\"normalized\":true,\"count\":3,\"type\":\"VEC3\"},"
+            "{\"bufferView\":2,\"componentType\":5123,\"normalized\":true,\"count\":3,\"type\":\"VEC2\"},"
+            "{\"bufferView\":3,\"componentType\":5121,\"normalized\":true,\"count\":3,\"type\":\"VEC4\"},"
+            "{\"bufferView\":4,\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":5,\"componentType\":5121,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":6,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":7,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\",\"min\":[128,0,0],\"max\":[200,1,0]},"
+            "{\"bufferView\":8,\"componentType\":5120,\"normalized\":true,\"count\":%u,\"type\":\"VEC3\"},"
+            "{\"bufferView\":9,\"componentType\":5123,\"normalized\":true,\"count\":%u,\"type\":\"VEC2\"},"
+            "{\"bufferView\":10,\"componentType\":5121,\"normalized\":true,\"count\":%u,\"type\":\"VEC4\"},"
+            "{\"bufferView\":11,\"componentType\":5126,\"count\":%u,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":12,\"componentType\":5121,\"count\":%u,\"type\":\"SCALAR\"},"
+            "{\"bufferView\":13,\"componentType\":5125,\"count\":%u,\"type\":\"SCALAR\"}"
+            "],"
+            "\"bufferViews\":["
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":36},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":9},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":12},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":3},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":6},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+            "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}"
+            "],"
+            "\"buffers\":[{\"byteLength\":%zu}]}",
+            v1Count, v1Count, v1Count, v1Count, v1Count, v1Count, v1Count,
+            pos0Off, nrm0Off, uv0Off, col0Off, em0Off, mat0Off, idx0Off,
+            pos1Off, (size_t)v1Count * 12,
+            nrm1Off, (size_t)v1Count * 3,
+            uv1Off, (size_t)v1Count * 4,
+            col1Off, (size_t)v1Count * 4,
+            em1Off, (size_t)v1Count * 4,
+            mat1Off, (size_t)v1Count,
+            idx1Off, (size_t)v1Count * 4,
+            totalBin);
+
+        ASSERT_TRUE(jn > 0 && (size_t)jn < sizeof(mJson), "Synthetic mixed JSON fits buffer");
+        ASSERT_TRUE(write_synthetic_glb(mixedPath, mJson, mBin, totalBin) == 1,
+                    "Wrote synthetic mixed u16/u32 v2 GLB");
+        free(mBin);
+
+        SectorStagedData *ms = sector_system_read_glb(mixedPath);
+        ASSERT_TRUE(ms != NULL, "sector_system_read_glb parses mixed u16/u32 v2 GLB");
+        if (ms) {
+            ASSERT_TRUE(ms->chunkCount == 2 && ms->vertexCount == 3u + v1Count && ms->indexCount == 3u + v1Count,
+                        "Mixed GLB counts match");
+            ASSERT_TRUE(ms->chunks[0].cx == 1 && ms->chunks[0].cz == -2 &&
+                        ms->chunks[0].indexIs32Bit == 0 && ms->chunks[0].indexByteOffset == 0 &&
+                        ms->chunks[0].vertexOffset == 0,
+                        "Chunk 0 is uint16 at byteOffset=0, vertexOffset=0");
+            ASSERT_TRUE(ms->chunks[1].cx == 2 && ms->chunks[1].cz == -2 &&
+                        ms->chunks[1].indexIs32Bit == 1 && ms->chunks[1].indexByteOffset == 8 &&
+                        ms->chunks[1].vertexOffset == 3 &&
+                        ms->vertices[3].matId == MAT_TERRAIN,
+                        "Chunk 1 is uint32 at 4B-aligned byteOffset=8, vertexOffset=3");
+            sector_system_free_staged(ms);
+        }
+        remove(mixedPath);
+    }
+}
+
 int main(void) {
     test_math_camera();
     test_frustum_culling();
@@ -859,6 +1144,8 @@ int main(void) {
     test_recoverability_and_iso25022();
     test_car_system_headless();
     test_sector_system_manifest();
+    test_vertex_format_v2();
+    test_sector_glb_v2_and_legacy_rejection();
     test_dem_topography_precision();
     test_logger_system();
 

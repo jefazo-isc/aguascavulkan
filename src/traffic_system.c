@@ -217,15 +217,8 @@ static void build_procedural_lens_quad(Vertex q[6], const TrafficSignal* sig, fl
     float px = -sa * rad;
     float pz = ca * rad;
 
-    Vertex v = {0};
-    v.nx = ca;
-    v.ny = 0.0f;
-    v.nz = sa;
-    v.r = color[0];
-    v.g = color[1];
-    v.b = color[2];
-    v.a = 0.95f;
-    v.emission = 0.0f;
+    Vertex v = vertex_make(0.0f, 0.0f, 0.0f, ca, 0.0f, sa,
+                           0.0f, 0.0f, color[0], color[1], color[2], 1.0f, 0.0f, MAT_STREET);
 
     q[0] = v; q[0].x = hx - px; q[0].y = hy - rad; q[0].z = hz - pz;
     q[1] = v; q[1].x = hx + px; q[1].y = hy - rad; q[1].z = hz + pz;
@@ -267,13 +260,12 @@ static void populate_lens_template(TrafficSystem* sys, const Vertex* initialVert
             if (lens->vertexCount > 0 && initialVertexData && (lens->vertexStartIndex + count <= totalVertices)) {
                 for (size_t v = 0; v < count; ++v) {
                     Vertex vert = initialVertexData[lens->vertexStartIndex + v];
-                    vert.x += vert.nx * 0.003f;
-                    vert.y += vert.ny * 0.003f;
-                    vert.z += vert.nz * 0.003f;
-                    vert.r = colors[l][0];
-                    vert.g = colors[l][1];
-                    vert.b = colors[l][2];
+                    vert.x += ((float)vert.nx / 127.0f) * 0.003f;
+                    vert.y += ((float)vert.ny / 127.0f) * 0.003f;
+                    vert.z += ((float)vert.nz / 127.0f) * 0.003f;
+                    vertex_set_color(&vert, colors[l][0], colors[l][1], colors[l][2], 1.0f);
                     vert.emission = 0.0f;
+                    vert.matId = MAT_STREET;
                     sys->lensTemplateVertices[lens->localOffset + v] = vert;
                 }
             } else {
@@ -419,15 +411,13 @@ void traffic_system_update_gpu_frame(TrafficSystem* sys, uint32_t frameIdx) {
             for (size_t v = 0; v < cnt; ++v) {
                 if (off + v < sys->totalLensVertices) {
                     if (isActive) {
-                        mapped[off + v].r = colors[l][0];
-                        mapped[off + v].g = colors[l][1];
-                        mapped[off + v].b = colors[l][2];
+                        vertex_set_color(&mapped[off + v], colors[l][0], colors[l][1], colors[l][2], 1.0f);
                         mapped[off + v].emission = 6.0f;
+                        mapped[off + v].matId = MAT_STREET;
                     } else {
-                        mapped[off + v].r = 0.03f;
-                        mapped[off + v].g = 0.03f;
-                        mapped[off + v].b = 0.04f;
+                        vertex_set_color(&mapped[off + v], 0.03f, 0.03f, 0.04f, 1.0f);
                         mapped[off + v].emission = 0.0f;
+                        mapped[off + v].matId = MAT_STREET;
                     }
                 }
             }
