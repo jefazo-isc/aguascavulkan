@@ -25,7 +25,6 @@ if tools_dir not in sys.path:
 # Módulos del motor procedural
 from geo_dem import geo_to_meters, TerrainElevation, MeshElevationGrid, M_PER_LAT, get_meters_per_lon
 from osm_extractor import fetch_osm_data, parse_osm_data, parse_osm_file
-from cv_patch_analyzer import SatellitePatchAnalyzer
 from open_buildings_fetcher import merge_and_densify_buildings, _iter_geojson_features
 from procedural_props import make_building_3d, make_tree_3d, make_grass_patch, make_rolcar_elevated_sign_3d
 from street_wiring import generate_rolcar_wiring_for_sector

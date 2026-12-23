@@ -33,6 +33,8 @@ Uso:
       --lat 21.8807 --lon -102.2965 --heading 90.0 --pitch 0.0 --fov 73.0
 """
 
+from __future__ import annotations
+
 import argparse
 import base64
 import json
@@ -42,6 +44,7 @@ import sys
 import time
 from io import BytesIO
 from pathlib import Path
+from typing import List, Optional
 
 try:
     from PIL import Image, ImageDraw, ImageFilter
@@ -53,10 +56,10 @@ except ImportError:
 try:
     from google import genai
     from pydantic import BaseModel, Field
-    from typing import List, Optional
 except ImportError:
-    print("[ERROR] Necesitas: pip3 install --break-system-packages google-genai pydantic")
-    sys.exit(1)
+    genai = None
+    BaseModel = None
+    Field = None
 
 try:
     from dotenv import load_dotenv
@@ -94,50 +97,55 @@ def heading_pitch_to_dir(heading_deg, pitch_deg):
 
 # ── Esquema de respuesta estructurada de Gemini ──────────────────────────────
 
-class PixelBBox(BaseModel):
-    """Bounding box normalizado (0–1) del elemento en la imagen."""
-    x_min: float = Field(description="Borde izquierdo normalizado (0.0–1.0)")
-    y_min: float = Field(description="Borde superior normalizado (0.0–1.0)")
-    x_max: float = Field(description="Borde derecho normalizado (0.0–1.0)")
-    y_max: float = Field(description="Borde inferior normalizado (0.0–1.0)")
+if BaseModel is not None and Field is not None:
+    class PixelBBox(BaseModel):
+        """Bounding box normalizado (0–1) del elemento en la imagen."""
+        x_min: float = Field(description="Borde izquierdo normalizado (0.0–1.0)")
+        y_min: float = Field(description="Borde superior normalizado (0.0–1.0)")
+        x_max: float = Field(description="Borde derecho normalizado (0.0–1.0)")
+        y_max: float = Field(description="Borde inferior normalizado (0.0–1.0)")
 
-class SceneElement(BaseModel):
-    """Un elemento urbano estático identificado en la foto."""
-    element_type: str = Field(
-        description="Tipo del elemento. Valores permitidos: "
-                    "'tree' (árbol alto), 'shrub' (arbusto bajo), 'palm' (palmera), "
-                    "'planter' (maceta/jardinera), 'bench' (banca), "
-                    "'streetlight' (farol/poste de luz), 'trafficlight' (semáforo), "
-                    "'trafficsign' (señal de tránsito), 'pole' (poste genérico), "
-                    "'wall' (barda/muro), 'column' (columna/pilar), "
-                    "'curb' (guarnición/machuelo), 'pavement' (pavimento/asfalto), "
-                    "'sidewalk' (banqueta/acera), 'fence' (reja/cerca), "
-                    "'staircase' (escaleras), 'fountain' (fuente), 'other_static' (otro elemento estático)"
-    )
-    confidence: float = Field(description="Confianza 0.0–1.0")
-    bbox: PixelBBox = Field(description="Bounding box del elemento en la imagen (coordenadas normalizadas)")
-    estimated_height_m: float = Field(description="Altura estimada del objeto en metros (ej: árbol=5.0, banca=0.9, poste=8.0)")
-    estimated_width_m:  float = Field(description="Ancho estimado del objeto en metros")
-    color_r: float = Field(description="Color dominante R (0.0–1.0)")
-    color_g: float = Field(description="Color dominante G (0.0–1.0)")
-    color_b: float = Field(description="Color dominante B (0.0–1.0)")
-    secondary_color_r: float = Field(default=0.3, description="Color secundario R (tronco, marco, base)")
-    secondary_color_g: float = Field(default=0.2, description="Color secundario G")
-    secondary_color_b: float = Field(default=0.1, description="Color secundario B")
-    distance_hint_m:   float = Field(default=15.0, description="Distancia estimada al objeto en metros (basándose en perspectiva y tamaño aparente)")
+    class SceneElement(BaseModel):
+        """Un elemento urbano estático identificado en la foto."""
+        element_type: str = Field(
+            description="Tipo del elemento. Valores permitidos: "
+                        "'tree' (árbol alto), 'shrub' (arbusto bajo), 'palm' (palmera), "
+                        "'planter' (maceta/jardinera), 'bench' (banca), "
+                        "'streetlight' (farol/poste de luz), 'trafficlight' (semáforo), "
+                        "'trafficsign' (señal de tránsito), 'pole' (poste genérico), "
+                        "'wall' (barda/muro), 'column' (columna/pilar), "
+                        "'curb' (guarnición/machuelo), 'pavement' (pavimento/asfalto), "
+                        "'sidewalk' (banqueta/acera), 'fence' (reja/cerca), "
+                        "'staircase' (escaleras), 'fountain' (fuente), 'other_static' (otro elemento estático)"
+        )
+        confidence: float = Field(description="Confianza 0.0–1.0")
+        bbox: PixelBBox = Field(description="Bounding box del elemento en la imagen (coordenadas normalizadas)")
+        estimated_height_m: float = Field(description="Altura estimada del objeto en metros (ej: árbol=5.0, banca=0.9, poste=8.0)")
+        estimated_width_m:  float = Field(description="Ancho estimado del objeto en metros")
+        color_r: float = Field(description="Color dominante R (0.0–1.0)")
+        color_g: float = Field(description="Color dominante G (0.0–1.0)")
+        color_b: float = Field(description="Color dominante B (0.0–1.0)")
+        secondary_color_r: float = Field(default=0.3, description="Color secundario R (tronco, marco, base)")
+        secondary_color_g: float = Field(default=0.2, description="Color secundario G")
+        secondary_color_b: float = Field(default=0.1, description="Color secundario B")
+        distance_hint_m:   float = Field(default=15.0, description="Distancia estimada al objeto en metros (basándose en perspectiva y tamaño aparente)")
 
-class SceneAnalysis(BaseModel):
-    """Análisis completo de la escena urbana."""
-    scene_description: str = Field(description="Descripción breve de la escena")
-    time_of_day: str = Field(description="Hora aproximada: 'day', 'dusk', 'night'")
-    weather: str = Field(description="Condición: 'clear', 'cloudy', 'rainy'")
-    elements: List[SceneElement] = Field(
-        description="Lista de elementos ESTÁTICOS identificados. "
-                    "NUNCA incluyas: personas, peatones, ciclistas, conductores, "
-                    "automóviles, camionetas, autobuses, motocicletas, bicicletas, "
-                    "ni ningún ser vivo o vehículo en movimiento. "
-                    "SOLO elementos fijos del entorno urbano."
-    )
+    class SceneAnalysis(BaseModel):
+        """Análisis completo de la escena urbana."""
+        scene_description: str = Field(description="Descripción breve de la escena")
+        time_of_day: str = Field(description="Hora aproximada: 'day', 'dusk', 'night'")
+        weather: str = Field(description="Condición: 'clear', 'cloudy', 'rainy'")
+        elements: List[SceneElement] = Field(
+            description="Lista de elementos ESTÁTICOS identificados. "
+                        "NUNCA incluyas: personas, peatones, ciclistas, conductores, "
+                        "automóviles, camionetas, autobuses, motocicletas, bicicletas, "
+                        "ni ningún ser vivo o vehículo en movimiento. "
+                        "SOLO elementos fijos del entorno urbano."
+        )
+else:
+    PixelBBox = None
+    SceneElement = None
+    SceneAnalysis = None
 
 
 # ── Generadores procedurales OBJ por tipo ───────────────────────────────────
@@ -479,6 +487,11 @@ def pixel_to_world(
 
 def analyze_photo_with_gemini(photo_path: str, api_key: str = None) -> SceneAnalysis:
     """Envía la foto a Gemini y obtiene la lista de elementos estáticos."""
+    if genai is None or SceneAnalysis is None:
+        raise RuntimeError(
+            "Necesitas instalar google-genai y pydantic: "
+            "pip3 install --break-system-packages google-genai pydantic"
+        )
     _api_key = api_key or os.environ.get("GEMINI_API_KEY")
     if not _api_key:
         raise RuntimeError("Se requiere GEMINI_API_KEY en el entorno o --api-key")

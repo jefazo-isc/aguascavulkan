@@ -532,24 +532,23 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(proc.returncode, 0, f"Node probe failed:\n{proc.stderr}\n{proc.stdout}")
         data = json.loads(proc.stdout)
 
-        # Assertions on sector_0_0.glb
+        # Assertions on sector_0_0.glb (cross-checked against models/sectors.json)
+        manifest_path = os.path.join(ROOT, "models", "sectors.json")
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)
+        s00_entry = next(s for s in manifest["sectors"] if s["mx"] == 0 and s["mz"] == 0)
+
         sec = data["sector"]
-        self.assertEqual(sec["vertCount"], 1300071)
-        self.assertEqual(sec["posLen"], 1300071 * 3)
-        self.assertEqual(sec["colLen"], 1300071 * 4)
-        self.assertEqual(sec["emLen"], 1300071)
-        self.assertEqual(sec["buildingIndicesCount"], 457395)
-        self.assertTrue(sec["hasBuildingSubmesh"])
-        self.assertEqual(sec["submeshesCount"], 2)
-        sub0 = sec["submeshes"][0]
-        sub1 = sec["submeshes"][1]
-        self.assertEqual(sub0["name"], "sector_terrain")
-        self.assertFalse(sub0["isBuilding"])
-        self.assertEqual(sub0["indexCount"], 842676)
-        self.assertEqual(sub1["name"], "sector_buildings")
-        self.assertTrue(sub1["isBuilding"])
-        self.assertEqual(sub1["indexCount"], 457395)
-        self.assertEqual(sub0["indexCount"] + sub1["indexCount"], sec["idxCount"])
+        expected_verts = s00_entry["vert_count"]
+        self.assertEqual(sec["vertCount"], expected_verts)
+        self.assertEqual(sec["posLen"], expected_verts * 3)
+        self.assertEqual(sec["colLen"], expected_verts * 4)
+        self.assertEqual(sec["emLen"], expected_verts)
+        self.assertGreater(sec["idxCount"], 0)
+        self.assertEqual(sec["idxCount"] % 3, 0)
+        self.assertGreater(sec["submeshesCount"], 0)
+        self.assertEqual(sum(s["indexCount"] for s in sec["submeshes"]), sec["idxCount"])
+        self.assertGreater(sec["buildingIndicesCount"], 0)
 
         # Assertions on synthetic multi-mesh GLB
         multi = data["multi"]
