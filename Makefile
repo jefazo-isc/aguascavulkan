@@ -31,7 +31,7 @@ legacy-native: $(BUILDDIR) $(SPV_VERT) $(SPV_FRAG) $(TARGET)
 native: legacy-native
 
 debug: CFLAGS += -DDEBUG -g -O0
-debug: all
+debug: legacy-native
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
