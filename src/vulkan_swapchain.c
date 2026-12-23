@@ -3,6 +3,7 @@
 #include <SDL2/SDL_vulkan.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 uint32_t find_memory_type(VkPhysicalDevice physicalDevice, uint32_t typeFilter, VkMemoryPropertyFlags properties) {
     VkPhysicalDeviceMemoryProperties memProperties;
@@ -54,6 +55,32 @@ static void destroy_depth_resources(VulkanEngine *eng) {
         vkFreeMemory(eng->device, eng->depthImageMemory, NULL);
         eng->depthImageMemory = VK_NULL_HANDLE;
     }
+}
+
+/* Selecciona FIFO (VSync estricto) por defecto; MAILBOX si STREET_NO_VSYNC=1 (con fallback a FIFO). */
+static VkPresentModeKHR pick_swapchain_present_mode(VkPhysicalDevice physDev, VkSurfaceKHR surface) {
+    const char *noVsync = getenv("STREET_NO_VSYNC");
+    if (!noVsync || strcmp(noVsync, "1") != 0) {
+        return VK_PRESENT_MODE_FIFO_KHR;
+    }
+
+    uint32_t modeCount = 0;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physDev, surface, &modeCount, NULL);
+    if (modeCount == 0) return VK_PRESENT_MODE_FIFO_KHR;
+
+    VkPresentModeKHR *modes = malloc(sizeof(VkPresentModeKHR) * modeCount);
+    if (!modes) return VK_PRESENT_MODE_FIFO_KHR;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physDev, surface, &modeCount, modes);
+
+    VkPresentModeKHR chosen = VK_PRESENT_MODE_FIFO_KHR;
+    for (uint32_t i = 0; i < modeCount; i++) {
+        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+            chosen = VK_PRESENT_MODE_MAILBOX_KHR;
+            break;
+        }
+    }
+    free(modes);
+    return chosen;
 }
 
 static int create_depth_resources(VulkanEngine *eng) {
@@ -187,7 +214,7 @@ int create_swapchain_and_depth(VulkanEngine *eng) {
         eng->imageCount = surfCaps.maxImageCount;
     }
 
-    VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    VkPresentModeKHR presentMode = pick_swapchain_present_mode(eng->physicalDevice, eng->surface);
 
     VkSwapchainCreateInfoKHR swapchainCreateInfo = {0};
     swapchainCreateInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
@@ -345,7 +372,7 @@ int recreate_swapchain(VulkanEngine *eng) {
     swapchainCreateInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     swapchainCreateInfo.preTransform = surfCaps.currentTransform;
     swapchainCreateInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    swapchainCreateInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    swapchainCreateInfo.presentMode = pick_swapchain_present_mode(eng->physicalDevice, eng->surface);
     swapchainCreateInfo.clipped = VK_TRUE;
     swapchainCreateInfo.oldSwapchain = oldSwapchain;
 
